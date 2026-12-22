@@ -314,11 +314,11 @@ impl BrowserBackend for RefusedBrowser {
     }
 }
 
-/// A site that refused the headed window gets HTTP and the headless browser on
-/// the next request, not another window. A route learned as headed has nothing
-/// cheaper to try, so it still opens one.
+/// A site that refused the headed window twice in a row gets HTTP and the
+/// headless browser on the next request, not another window. A route learned as
+/// headed has nothing cheaper to try, so it still opens one.
 #[tokio::test]
-async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_away() {
+async fn a_site_that_refused_two_headed_windows_is_not_shown_another_one_right_away() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -350,6 +350,15 @@ async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_aw
         .await
         .unwrap_err();
     assert_eq!(take_headed_calls(), vec![false, true]);
+
+    fetcher
+        .fetch(HttpRequest::get(&url), FetchTier::Auto)
+        .await
+        .unwrap_err();
+    assert!(
+        take_headed_calls().contains(&true),
+        "one refusal must not cost the site its headed window"
+    );
 
     let error = fetcher
         .fetch(HttpRequest::get(&url), FetchTier::Auto)

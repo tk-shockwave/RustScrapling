@@ -986,3 +986,11 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
 - 互換影響: 再送が一度も通らないサイトでは、1 時間あたり HTTP の要求が最大 2 回増える。
 - 試験: `the_host_rests_after_three_fresh_clearances_are_refused_in_a_row`。
 - 戻し方: `MAX_FRESH_REFUSALS` を 1 にする。
+
+## D-071 画面付きの窓は、続けて 2 回断られるまで開く（D-069 の決定 3 の修正、2026-12-23、`fix/headed-refusals`）
+
+- 問題（issue #538）: D-069 は、窓が 1 回断られただけで、そのホストに 120 秒間窓を開かなかった。`https://www.nytimes.com/` のように、ふだんは headed で取れて、たまに断られるサイトがある。20 サイト評価（4 並列、4 周）では、main の daemon 2 本のうち 1 本が、1 周目に断られ、約 93 秒後の 3 周目は窓を開かずに失敗を返した。同じ時間帯に、ほかの 3 本は headed で取れていた。窓を開いていれば取れたかどうかは、直接には確かめていない。
+- 決定: ホストごとに、窓が断られた回数を数える。続けて 2 回になったら、最後に断られてから 120 秒間は窓を開かない。headed で取れたとき、または 120 秒たったときは数え直す。D-069 のほかの決定は変えない。
+- 互換影響: いつも断るサイトでは、休みに入る前に開く窓が 1 回から 2 回に増える。
+- 試験: `a_host_rests_after_two_refusals_with_no_page_served_between`、`a_site_that_refused_two_headed_windows_is_not_shown_another_one_right_away`。
+- 戻し方: `MAX_REFUSALS` を 1 にする。
