@@ -15,6 +15,14 @@ where they take turns, and never against numbers of another day.
 "Other cores" is what the rest of the machine used meanwhile. When it is high
 or differs between the binaries, the times and the CPU seconds do not compare.
 
+To compare engines instead of versions, give the same binary several names and
+set each one's environment. Without Lightpanda, for example:
+
+    --bin chrome=PATH --bin obscura=PATH \\
+      --env chrome:RUSTSCRAPLING_LIGHTPANDA_PATH= \\
+      --env obscura:RUSTSCRAPLING_LIGHTPANDA_PATH= \\
+      --env obscura:RUSTSCRAPLING_OBSCURA_PATH=PATH
+
 A fetch counts as ok when it returns 120 characters or more. Two pages are
 shorter by nature (nowsecure.nl, the Cloudflare challenge demo) and never count,
 so the best possible score is 18 of 20.
@@ -58,6 +66,12 @@ class Daemon:
             "RUSTSCRAPLING_NO_AUTO_UPDATE": "1", "RUSTSCRAPLING_NO_AUTO_INSTALL": "1",
             "RUSTSCRAPLING_DAEMON_STATE_FILE": state,
         }
+        for spec in args.env:
+            target, assignment = spec.split(":", 1)
+            if target == name:
+                key, value = assignment.split("=", 1)
+                self.env[key] = value
+        self.env = {k: v for k, v in self.env.items() if v}
         limits = ["CPUQuota=400%", f"MemoryMax={args.memory_max}", "MemorySwapMax=0", "TasksMax=1024",
                   "OOMPolicy=continue", "UnsetEnvironment=DISPLAY WAYLAND_DISPLAY XAUTHORITY LD_PRELOAD"]
         subprocess.run(
@@ -182,6 +196,8 @@ def main():
     p.add_argument("--bin", action="append", required=True, metavar="NAME=PATH")
     p.add_argument("--chrome", required=True)
     p.add_argument("--lightpanda", required=True)
+    p.add_argument("--env", action="append", default=[], metavar="NAME:KEY=VALUE",
+                   help="set a variable for one binary; an empty value removes it")
     p.add_argument("--urls", default=HERE / "urls.txt")
     p.add_argument("--rounds", type=int, default=5)
     p.add_argument("--concurrency", type=int, default=1)
