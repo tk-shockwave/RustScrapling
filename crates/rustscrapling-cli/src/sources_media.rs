@@ -39,6 +39,14 @@ use crate::sources_common::{
 
 pub const YOUTUBE_BASE_URL_ENV: &str = "RUSTSCRAPLING_YOUTUBE_BASE_URL";
 
+/// Caption tracks tried per video: the selected one and two others.
+const MAX_CAPTION_TRACKS: usize = 3;
+
+/// YouTube answers 200 with no body when it withholds the captions of a video
+/// from this client. Every track and format then answers the same, so a second
+/// empty body ends the search.
+const MAX_EMPTY_CAPTION_REPLIES: usize = 2;
+
 const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -806,8 +814,9 @@ async fn fetch_youtube_document_inner(
     let mut language = None;
     let mut caption_kind = None;
     let mut last_track_error: Option<String> = None;
+    let mut empty_replies = 0;
 
-    'tracks: for track in track_order {
+    'tracks: for track in track_order.into_iter().take(MAX_CAPTION_TRACKS) {
         let rewritten_base = rewrite_host_if_override(&track.base_url, base_override.as_deref());
         let candidates = [
             (
@@ -833,6 +842,10 @@ async fn fetch_youtube_document_inner(
                         continue;
                     }
                     if body.trim().is_empty() {
+                        empty_replies += 1;
+                        if empty_replies == MAX_EMPTY_CAPTION_REPLIES {
+                            break 'tracks;
+                        }
                         continue;
                     }
                     let ct = response_header(&resp, "content-type");
