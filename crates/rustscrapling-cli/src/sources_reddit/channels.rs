@@ -1492,3 +1492,34 @@ pub(super) async fn run_post_with_breaker(
         started.elapsed().as_millis() as u64,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources_common::CircuitBreakerConfig;
+
+    #[tokio::test]
+    async fn the_secondary_wins_while_the_primary_never_answers() {
+        let leg = |channel: &'static str| HedgedLegMeta {
+            channel,
+            instance: "https://reddit.example".into(),
+            breaker_key: channel.into(),
+        };
+        let mut attempts = Vec::new();
+        let winner = tokio::time::timeout(
+            Duration::from_secs(30),
+            race_hedged_pair(
+                &MirrorCircuitBreaker::new(CircuitBreakerConfig::default()),
+                Duration::from_millis(10),
+                &leg("primary"),
+                std::future::pending(),
+                &leg("secondary"),
+                async { Ok("page") },
+                &mut attempts,
+            ),
+        )
+        .await
+        .expect("the race must not wait for the primary");
+        assert!(matches!(winner, Some(HedgedWinner::Second("page", _))));
+    }
+}

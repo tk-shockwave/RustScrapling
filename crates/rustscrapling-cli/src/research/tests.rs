@@ -633,6 +633,12 @@ fn direct_research_fetch_dispatches_matching_fetch_handler() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A reply delay past `OUT_OF_REACH`.
+const STALL: std::time::Duration = std::time::Duration::from_secs(60);
+/// For the timers that a test expects not to fire. If one does, the outcome of
+/// the attempt changes, so these tests need no clock of their own.
+const OUT_OF_REACH: std::time::Duration = std::time::Duration::from_secs(30);
+
 fn spawn_delayed_mock_search_server(
     routes: Vec<(String, std::time::Duration, String, String)>,
 ) -> String {
@@ -680,7 +686,7 @@ fn spawn_delayed_mock_search_server(
 
 #[test]
 fn quorum_early_completion_cancels_stalled_providers_and_preserves_quality() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let mojeek_html = r#"<html><body><ul class="results-standard">
         <li><a class="title" href="https://alpha.example/one">Alpha One</a><p class="s">First quality hit.</p></li>
@@ -692,7 +698,7 @@ fn quorum_early_completion_cancels_stalled_providers_and_preserves_quality() {
     let base = spawn_delayed_mock_search_server(vec![
         (
             "/ddg".to_string(),
-            Duration::from_millis(2500),
+            STALL,
             "200 OK".to_string(),
             "<html><body></body></html>".to_string(),
         ),
@@ -704,7 +710,7 @@ fn quorum_early_completion_cancels_stalled_providers_and_preserves_quality() {
         ),
         (
             "/bing".to_string(),
-            Duration::from_millis(2500),
+            STALL,
             "200 OK".to_string(),
             "<html><body></body></html>".to_string(),
         ),
@@ -716,7 +722,7 @@ fn quorum_early_completion_cancels_stalled_providers_and_preserves_quality() {
         .unwrap();
     let http = HttpClient::new(HttpOptions {
         direct: true,
-        timeout: Duration::from_secs(5),
+        timeout: OUT_OF_REACH,
         ..HttpOptions::default()
     })
     .unwrap();
@@ -737,22 +743,15 @@ fn quorum_early_completion_cancels_stalled_providers_and_preserves_quality() {
     let policy = SearchQuorumPolicy {
         min_unique_hits: 3,
         quorum_grace: Duration::from_millis(60),
-        provider_timeout: Duration::from_millis(2000),
+        provider_timeout: OUT_OF_REACH,
         hedge_delay: Duration::from_millis(40),
     };
 
-    let started = Instant::now();
     let res = rt
         .block_on(search_builtin_engines_with_policy(
             &http, &specs, "rust", None, 6, policy,
         ))
         .expect("fast hedged provider should satisfy quorum");
-    let elapsed = started.elapsed();
-
-    assert!(
-        elapsed < Duration::from_millis(800),
-        "expected quorum early-exit well before stalled providers, took {elapsed:?}"
-    );
     assert_eq!(res.engine, BuiltinSearchEngine::Mojeek);
     assert_eq!(res.hits.len(), 4);
     assert_eq!(res.hits[0].url, "https://alpha.example/one");
@@ -808,7 +807,7 @@ fn fast_empty_and_blocked_providers_still_await_slower_healthy_provider() {
         .unwrap();
     let http = HttpClient::new(HttpOptions {
         direct: true,
-        timeout: Duration::from_secs(5),
+        timeout: OUT_OF_REACH,
         ..HttpOptions::default()
     })
     .unwrap();
@@ -829,7 +828,7 @@ fn fast_empty_and_blocked_providers_still_await_slower_healthy_provider() {
     let policy = SearchQuorumPolicy {
         min_unique_hits: 2,
         quorum_grace: Duration::from_millis(40),
-        provider_timeout: Duration::from_millis(1500),
+        provider_timeout: OUT_OF_REACH,
         hedge_delay: Duration::from_millis(50),
     };
 
@@ -850,7 +849,7 @@ fn fast_empty_and_blocked_providers_still_await_slower_healthy_provider() {
 
 #[test]
 fn fast_primary_meeting_quorum_skips_secondary_fanout() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let ddg_html = r#"<html><body>
         <div class="result"><a class="result__a" href="https://p1.example/">P1</a><a class="result__snippet">S1</a></div>
@@ -867,7 +866,7 @@ fn fast_primary_meeting_quorum_skips_secondary_fanout() {
         ),
         (
             "/mojeek".to_string(),
-            Duration::from_millis(2500),
+            STALL,
             "200 OK".to_string(),
             "<html><body></body></html>".to_string(),
         ),
@@ -879,7 +878,7 @@ fn fast_primary_meeting_quorum_skips_secondary_fanout() {
         .unwrap();
     let http = HttpClient::new(HttpOptions {
         direct: true,
-        timeout: Duration::from_secs(5),
+        timeout: OUT_OF_REACH,
         ..HttpOptions::default()
     })
     .unwrap();
@@ -896,17 +895,15 @@ fn fast_primary_meeting_quorum_skips_secondary_fanout() {
     let policy = SearchQuorumPolicy {
         min_unique_hits: 3,
         quorum_grace: Duration::from_millis(50),
-        provider_timeout: Duration::from_millis(2000),
-        hedge_delay: Duration::from_millis(200),
+        provider_timeout: OUT_OF_REACH,
+        hedge_delay: OUT_OF_REACH,
     };
 
-    let started = Instant::now();
     let res = rt
         .block_on(search_builtin_engines_with_policy(
             &http, &specs, "rust", None, 5, policy,
         ))
         .expect("primary should meet quorum alone");
-    assert!(started.elapsed() < Duration::from_millis(180));
     assert_eq!(res.engine, BuiltinSearchEngine::Ddg);
     assert_eq!(res.hits.len(), 3);
     assert_eq!(res.attempts.len(), 1);
@@ -915,18 +912,18 @@ fn fast_primary_meeting_quorum_skips_secondary_fanout() {
 
 #[test]
 fn per_provider_timeout_bounds_all_stalling_providers() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let base = spawn_delayed_mock_search_server(vec![
         (
             "/ddg".to_string(),
-            Duration::from_millis(2000),
+            STALL,
             "200 OK".to_string(),
             "<html><body></body></html>".to_string(),
         ),
         (
             "/mojeek".to_string(),
-            Duration::from_millis(2000),
+            STALL,
             "200 OK".to_string(),
             "<html><body></body></html>".to_string(),
         ),
@@ -938,7 +935,7 @@ fn per_provider_timeout_bounds_all_stalling_providers() {
         .unwrap();
     let http = HttpClient::new(HttpOptions {
         direct: true,
-        timeout: Duration::from_secs(5),
+        timeout: OUT_OF_REACH,
         ..HttpOptions::default()
     })
     .unwrap();
@@ -959,16 +956,11 @@ fn per_provider_timeout_bounds_all_stalling_providers() {
         hedge_delay: Duration::from_millis(30),
     };
 
-    let started = Instant::now();
     let err = rt
         .block_on(search_builtin_engines_with_policy(
             &http, &specs, "rust", None, 5, policy,
         ))
         .unwrap_err();
-    assert!(
-        started.elapsed() < Duration::from_millis(800),
-        "expected per-provider timeout to bound stalled providers"
-    );
     assert_eq!(err.attempts.len(), 2);
     assert_eq!(err.attempts[0].outcome, SearchAttemptOutcome::Timeout);
     assert_eq!(err.attempts[1].outcome, SearchAttemptOutcome::Timeout);
@@ -1530,7 +1522,7 @@ fn swarm_streaming_early_return_cancels_slow_straggler_leg() {
             if let Ok((mut sock, _)) = slow_wiki.accept().await {
                 let mut buf = [0u8; 1024];
                 let _ = sock.read(&mut buf).await;
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                tokio::time::sleep(STALL).await;
                 let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]").await;
             }
         });
@@ -1538,7 +1530,7 @@ fn swarm_streaming_early_return_cancels_slow_straggler_leg() {
         let http = HttpClient::new(HttpOptions {
             direct: true,
             block_internal_destinations: false,
-            timeout: std::time::Duration::from_secs(5),
+            timeout: OUT_OF_REACH,
             ..HttpOptions::default()
         })
         .unwrap();
@@ -1559,15 +1551,14 @@ fn swarm_streaming_early_return_cancels_slow_straggler_leg() {
         ];
 
         let policy = SwarmPolicy {
-            per_leg_timeout: std::time::Duration::from_secs(3),
+            per_leg_timeout: OUT_OF_REACH,
             min_unique_hits: 3,
             min_primary_hits: 2,
             quorum_grace: std::time::Duration::from_millis(50),
-            overall_timeout: std::time::Duration::from_secs(4),
+            overall_timeout: OUT_OF_REACH,
         };
 
         let mut streamed_legs = Vec::new();
-        let started = std::time::Instant::now();
         let res = search_swarm_engines_streaming(
             &http,
             &specs,
@@ -1579,12 +1570,6 @@ fn swarm_streaming_early_return_cancels_slow_straggler_leg() {
         )
         .await
         .unwrap();
-        let elapsed_ms = started.elapsed().as_millis();
-
-        assert!(
-            elapsed_ms < 1500,
-            "swarm should early-return well before 5s straggler, took {elapsed_ms}ms"
-        );
         assert!(streamed_legs.len() >= 2);
         assert!(res.hits.len() >= 3);
         assert!(res

@@ -1518,21 +1518,21 @@ fn yahoo_realtime_skipped_for_non_japanese_queries() {
 }
 
 #[test]
-fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
+fn hedged_racing_and_circuit_breaker_recover_over_dead_mirror() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
-    // Simulate a stalled primary FxTwitter mirror (sleeps 2400ms then 503) and a fast VxTwitter mirror (<5ms).
+    // A primary FxTwitter mirror that outlasts the client timeout, and a VxTwitter mirror that answers at once.
     let dead_fx_hits = Arc::new(AtomicUsize::new(0));
     let dead_fx_hits_c = Arc::clone(&dead_fx_hits);
     let dead_fx = mock_http::LocalMock::spawn(move |_path| {
         dead_fx_hits_c.fetch_add(1, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(2_400));
+        std::thread::sleep(Duration::from_secs(60));
         (503, r#"{"error":"upstream stalled"}"#.to_owned())
     });
 
-    // Also spawn a fast-failing 429 mirror to prove warm circuit-breaker skips fxembed_v2 in <1ms.
+    // Also spawn a fast-failing 429 mirror to prove the warm circuit breaker skips fxembed_v2.
     let rate_limited_fx_hits = Arc::new(AtomicUsize::new(0));
     let rate_limited_fx_hits_c = Arc::clone(&rate_limited_fx_hits);
     let rate_limited_fx = mock_http::LocalMock::spawn(move |path| {
@@ -1555,7 +1555,7 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
 
-    // 1. Cold hedged race against stalled primary (2400ms stall baseline vs ~100ms hedge delay).
+    // 1. Cold hedged race against the stalled primary.
     let mut cfg_stalled = test_cfg(
         &dead_fx.base_url,
         &format!("{}/syn", dead_fx.base_url),
@@ -1563,9 +1563,8 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
     );
     cfg_stalled.vx_base_url = Some(fast_vx.base_url.clone());
     cfg_stalled.hedge_delay_ms = 100;
-    cfg_stalled.timeout = Duration::from_secs(5);
+    cfg_stalled.timeout = Duration::from_secs(30);
 
-    let t_cold = Instant::now();
     let res_cold = rt
         .block_on(run_read(
             &cfg_stalled,
@@ -1574,25 +1573,28 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
             20,
         ))
         .expect("hedged racing must recover from stalled primary via VxTwitter");
-    let cold_ms = t_cold.elapsed().as_millis();
 
     assert_eq!(res_cold["channel"], "vxtwitter");
     assert_eq!(res_cold["post"]["id"], "99001");
     assert_eq!(res_cold["post"]["bookmarks"], 55);
     assert_eq!(res_cold["post"]["quotes"], 14);
+    // Waiting for the primary would leave its timeout in the attempts.
+    let attempts = res_cold["attempts"].as_array().unwrap();
     assert!(
-        cold_ms < 1_000,
-        "hedged racing must beat 2400ms sequential stall (took {cold_ms}ms)"
+        attempts.iter().all(|a| a["channel"] == "vxtwitter"),
+        "hedged racing must not wait for the stalled primary: {attempts:?}"
     );
 
-    // 2. Circuit-breaker proof: trip on 429, then verify second call skips dead mirror in <1ms with 0 HTTP hits.
+    // 2. Circuit-breaker proof: trip on 429, then verify the second call skips the dead mirror with 0 HTTP hits.
     let mut cfg_cb = test_cfg(
         &rate_limited_fx.base_url,
         &format!("{}/syn", rate_limited_fx.base_url),
         vec![],
     );
     cfg_cb.vx_base_url = Some(fast_vx.base_url.clone());
-    cfg_cb.hedge_delay_ms = 80;
+    // Only the 429 may start the backups. If the hedge timer did, VxTwitter could
+    // win before the 429 is recorded and leave the breaker closed.
+    cfg_cb.hedge_delay_ms = 30_000;
 
     let res_first = rt
         .block_on(run_read(
@@ -1609,7 +1611,6 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
         "429 mirror should be hit once before tripping"
     );
 
-    let t_warm = Instant::now();
     let res_warm = rt
         .block_on(run_read(
             &cfg_cb,
@@ -1618,7 +1619,6 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
             20,
         ))
         .expect("warm call must skip tripped mirror via circuit breaker");
-    let warm_ms = t_warm.elapsed().as_millis();
 
     assert_eq!(res_warm["channel"], "vxtwitter");
     assert_eq!(
@@ -1632,9 +1632,6 @@ fn hedged_racing_and_circuit_breaker_recover_in_ms_over_dead_mirror() {
             .iter()
             .any(|a| a["error_kind"] == "circuit_open" && a["elapsed_ms"] == 0),
         "attempts must record 0ms circuit_open skip: {attempts:?}"
-    );
-    eprintln!(
-        "[PROOF X-READ] sequential_stall_baseline=2400ms | cold_hedged_recovery={cold_ms}ms | warm_circuit_breaker_recovery={warm_ms}ms"
     );
 }
 
@@ -1730,7 +1727,9 @@ fn profile_circuit_breaker_skips_dead_fxembed_and_recovers_via_yahoo_realtime() 
         vec![],
     );
     cfg.yahoo_realtime_base_url = format!("{}/realtime/search", yahoo.base_url);
-    cfg.hedge_delay_ms = 50;
+    // Only the 429 may start Yahoo. If the hedge timer did, Yahoo could win before
+    // the 429 is recorded and leave the breaker closed.
+    cfg.hedge_delay_ms = 30_000;
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let first = rt
