@@ -1,4 +1,4 @@
-//! `rscr persona` — inspect built-in personas, run cross-layer consistency
+//! `rscr doctor persona` — inspect built-in personas, run cross-layer consistency
 //! self-checks (#310), and verify/capture TLS & HTTP/2 transport profiles (#312).
 
 use std::path::{Path, PathBuf};
@@ -140,7 +140,7 @@ fn run_show(name: &str) -> Result<(), String> {
         typed_error(
             "invalid_arguments",
             &e.to_string(),
-            "Run `rscr persona list` to see available presets, or pass a valid persona JSON file",
+            "Run `rscr doctor persona list` to see available presets, or pass a valid persona JSON file",
         )
     })?;
     let audit = persona.audit();
@@ -169,7 +169,7 @@ fn run_check(
         typed_error(
             "invalid_arguments",
             &e.to_string(),
-            "Run `rscr persona list` to see available presets, or pass a valid persona JSON file",
+            "Run `rscr doctor persona list` to see available presets, or pass a valid persona JSON file",
         )
     })?;
     let persona = base.with_overrides(impersonate, timezone, locale, accept_language);
@@ -261,7 +261,7 @@ fn run_capture_transport(name: &str, impersonate: Option<&str>, out: &Path) -> R
         typed_error(
             "invalid_arguments",
             &e.to_string(),
-            "Run `rscr persona list` to see available presets, or pass a valid persona JSON file",
+            "Run `rscr doctor persona list` to see available presets, or pass a valid persona JSON file",
         )
     })?;
     let persona = base.with_overrides(impersonate, None, None, None);

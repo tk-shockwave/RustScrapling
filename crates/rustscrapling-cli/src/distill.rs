@@ -1,4 +1,4 @@
-//! `rscr distill` CLI commands for Auto-API Distiller (#287).
+//! `rscr playbook distill` CLI commands for Auto-API Distiller (#287).
 //!
 //! Captures XHR / Fetch / GraphQL JSON exchanges from a browser render (or
 //! from a saved capture fixture via `--from-capture`), distills the primary
@@ -34,7 +34,7 @@ pub struct DistillArgs {
     #[command(subcommand)]
     pub action: Option<DistillAction>,
 
-    /// Target SPA page URL to distill (when invoked as `rscr distill <URL>`).
+    /// Target SPA page URL to distill (when invoked as `rscr playbook distill <URL>`).
     pub url: Option<String>,
 
     /// Optional focus query string to prioritize matching JSON API responses.
@@ -190,7 +190,8 @@ pub fn run(args: DistillArgs) -> Result<(), String> {
             load_capture_fixture(capture_path, args.url.as_deref())?
         } else {
             let url = args.url.as_deref().ok_or_else(|| {
-                "missing URL: run `rscr distill <URL>` or `rscr distill list`".to_owned()
+                "missing URL: run `rscr playbook distill <URL>` or `rscr playbook distill list`"
+                    .to_owned()
             })?;
             capture_live_browser(
                 url,

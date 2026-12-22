@@ -1,4 +1,4 @@
-//! Integration tests for `rscr adapter` (HAR-to-API compiler, secret isolation,
+//! Integration tests for `rscr playbook adapter` (HAR-to-API compiler, secret isolation,
 //! paginated live execution, schema-drift detection + fallback, and CLI ergonomics) (#309).
 
 use std::io::{Read, Write};

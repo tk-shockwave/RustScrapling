@@ -1,5 +1,5 @@
 //! Integration tests for selective real browser profile inheritance (#311):
-//! `rscr vault inherit import | list | remove`.
+//! `rscr auth vault inherit import | list | remove`.
 
 use std::io::Write;
 use std::path::PathBuf;

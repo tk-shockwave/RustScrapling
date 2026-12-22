@@ -380,7 +380,7 @@ fn exit_codes_and_recovery_metadata_match_contract_end_to_end() {
     );
     assert_eq!(
         doc["error"]["suggested_command"],
-        format!("rustscrapling fetch {empty_url}"),
+        format!("rustscrapling auto {empty_url} --tier browser"),
         "{doc}"
     );
 
@@ -404,7 +404,7 @@ fn exit_codes_and_recovery_metadata_match_contract_end_to_end() {
     );
     assert_eq!(
         doc["error"]["suggested_command"],
-        format!("rustscrapling fetch {spa_url}"),
+        format!("rustscrapling auto {spa_url} --tier browser"),
         "{doc}"
     );
 
@@ -551,7 +551,7 @@ fn suggested_command_never_leaks_credentials_tokens_or_cookies() {
         .expect("expected suggested_command");
     assert_eq!(
         cmd,
-        format!("rustscrapling fetch 'http://{host_port}/empty?page=2&lang=ja'"),
+        format!("rustscrapling auto 'http://{host_port}/empty?page=2&lang=ja' --tier browser"),
         "unexpected suggested_command: {cmd}"
     );
     for forbidden in [

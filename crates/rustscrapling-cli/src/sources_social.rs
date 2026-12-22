@@ -2975,7 +2975,7 @@ async fn run_mastodon(cfg: &SocialConfig, action: &MastodonAction) -> Result<Val
                 &items,
                 cfg.allow_empty,
                 "Mastodon search",
-                "Many Mastodon instances require authentication for /api/v2/search (returning empty anonymously); try `rscr social mastodon tag <TAG>`, another --instance, or pass --allow-empty",
+                "Many Mastodon instances require authentication for /api/v2/search (returning empty anonymously); try `rscr source social mastodon tag <TAG>`, another --instance, or pass --allow-empty",
             )?;
 
             let freshness = freshest_timestamp(&items);
@@ -4572,7 +4572,7 @@ async fn run_note(
         return Err(typed_error(
             "invalid_request",
             "note requires a creator username, URL, or --hashtag",
-            "Example: `rscr social note <username>` or `rscr social note --hashtag rust`",
+            "Example: `rscr source social note <username>` or `rscr source social note --hashtag rust`",
         ));
     };
 

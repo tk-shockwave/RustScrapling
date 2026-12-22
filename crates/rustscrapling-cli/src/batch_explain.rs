@@ -2123,7 +2123,7 @@ mod tests {
                 FailureGroup {
                     kind: "bot_wall".to_owned(),
                     count: 1,
-                    hint: "Try: rscr fetch https://example.com/wall".to_owned(),
+                    hint: "Try: rscr auto https://example.com/wall --tier browser".to_owned(),
                 },
             ],
         };
@@ -2139,7 +2139,8 @@ mod tests {
         assert!(plain.contains("Latency: p50 185ms | p95 640ms | min 42ms | max 810ms"));
         assert!(plain.contains("Failures by kind:"));
         assert!(plain.contains("- timeout (2): Try: rscr auto https://example.com --timeout 30"));
-        assert!(plain.contains("- bot_wall (1): Try: rscr fetch https://example.com/wall"));
+        assert!(plain
+            .contains("- bot_wall (1): Try: rscr auto https://example.com/wall --tier browser"));
 
         let colored = format_batch_summary(&telemetry, true);
         assert!(colored.contains("\x1b[32m7/10 succeeded\x1b[0m"));
@@ -2221,7 +2222,7 @@ mod tests {
                 FailureGroup {
                     kind: "bot_wall".to_owned(),
                     count: 16,
-                    hint: "Try: rscr stealth <URL>".to_owned(),
+                    hint: "Try: rscr auto <URL> --tier stealth".to_owned(),
                 },
                 FailureGroup {
                     kind: "rate_limited".to_owned(),
@@ -2236,7 +2237,7 @@ mod tests {
                 FailureGroup {
                     kind: "soft_404".to_owned(),
                     count: 3,
-                    hint: "Try: rscr fetch <URL>".to_owned(),
+                    hint: "Try: rscr auto <URL> --tier browser".to_owned(),
                 },
             ],
         };

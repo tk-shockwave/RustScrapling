@@ -225,7 +225,7 @@ pub(super) fn resolve_persona(
         error(
             "invalid_arguments",
             &e.to_string(),
-            "Run `rscr persona list` to see available presets, or pass a valid persona JSON file",
+            "Run `rscr doctor persona list` to see available presets, or pass a valid persona JSON file",
         )
     })?;
     let persona = base.with_overrides(
@@ -339,21 +339,21 @@ pub(crate) fn refuse_browser_only_options(options: &RequestOptions) -> Result<()
         return Err(error(
             "invalid_arguments",
             "--init-script needs a browser tier",
-            "Use `rustscrapling fetch`, `rustscrapling stealth` or `rustscrapling auto`",
+            "Use `rscr auto` with `--tier auto`, `--tier browser` or `--tier stealth`",
         ));
     }
     if options.network_idle || options.wait.is_some() || options.wait_selector.is_some() {
         return Err(error(
             "invalid_arguments",
             "--network-idle, --wait, and --wait-selector need a browser tier",
-            "Use `rustscrapling fetch`, `rustscrapling stealth` or `rustscrapling auto`",
+            "Use `rscr auto` with `--tier auto`, `--tier browser` or `--tier stealth`",
         ));
     }
     if options.unfold {
         return Err(error(
             "invalid_arguments",
             "--unfold needs a browser tier",
-            "Use `rustscrapling fetch`, `rustscrapling stealth` or `rustscrapling auto`",
+            "Use `rscr auto` with `--tier auto`, `--tier browser` or `--tier stealth`",
         ));
     }
     Ok(())

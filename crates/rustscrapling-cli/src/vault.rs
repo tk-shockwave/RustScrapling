@@ -496,7 +496,7 @@ impl ResolvedVaultAuth {
                 self.profile, self.domain
             ),
             &format!(
-                "Refresh credentials with `rscr vault add --profile {} --domain {}` or re-authenticate via `rscr auth login`",
+                "Refresh credentials with `rscr auth vault add --profile {} --domain {}` or re-authenticate via `rscr auth login`",
                 self.profile, self.domain
             ),
         )
@@ -1094,7 +1094,7 @@ pub fn resolve_profile_for_request(
                 path.display()
             ),
             &format!(
-                "Add it with `rscr vault add --profile {profile} --domain <DOMAIN> --kind cookie|bearer|header` or `rscr vault inherit import --profile {profile} --allow-domain <DOMAIN>`"
+                "Add it with `rscr auth vault add --profile {profile} --domain <DOMAIN> --kind cookie|bearer|header` or `rscr auth vault inherit import --profile {profile} --allow-domain <DOMAIN>`"
             ),
         ));
     }
@@ -1138,14 +1138,18 @@ pub fn resolve_profile_for_request(
             structured_error(
                 "auth_required",
                 &format!("Auth Vault profile '{profile}' no longer exists"),
-                &format!("Re-add it with `rscr vault add --profile {profile} --domain {domain}`"),
+                &format!(
+                    "Re-add it with `rscr auth vault add --profile {profile} --domain {domain}`"
+                ),
             )
         })?;
     let payload = VaultAuthPayload::from_json_str(&raw_payload).map_err(|_| {
         structured_error(
             "auth_required",
             &format!("Auth Vault profile '{profile}' has a malformed encrypted payload"),
-            &format!("Recreate it with `rscr vault add --profile {profile} --domain {domain}`"),
+            &format!(
+                "Recreate it with `rscr auth vault add --profile {profile} --domain {domain}`"
+            ),
         )
     })?;
 
@@ -1169,7 +1173,7 @@ pub fn resolve_profile_for_request(
                     payload.profile, payload.domain
                 ),
                 &format!(
-                    "Refresh credentials with `rscr vault add --profile {} --domain {}` or `rscr auth login`",
+                    "Refresh credentials with `rscr auth vault add --profile {} --domain {}` or `rscr auth login`",
                     payload.profile, payload.domain
                 ),
             ));

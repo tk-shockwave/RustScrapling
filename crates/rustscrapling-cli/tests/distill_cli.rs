@@ -1,4 +1,4 @@
-//! CLI integration tests for `rscr distill` and `rscr auto` Rung 0 promotion (#287).
+//! CLI integration tests for `rscr playbook distill` and `rscr auto` Rung 0 promotion (#287).
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -113,10 +113,10 @@ fn distill_cli_captures_replays_manages_and_promotes_auto_to_rung0() {
             "--direct",
         ])
         .output()
-        .expect("run rscr distill");
+        .expect("run rscr playbook distill");
     assert!(
         out.status.success(),
-        "rscr distill failed: stdout={} stderr={}",
+        "rscr playbook distill failed: stdout={} stderr={}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
@@ -138,7 +138,7 @@ fn distill_cli_captures_replays_manages_and_promotes_auto_to_rung0() {
 
     let pb_id = doc["playbook"]["id"].as_str().unwrap().to_owned();
 
-    // 2. `rscr distill list` & `show`
+    // 2. `rscr playbook distill list` & `show`
     let list_out = Command::new(bin())
         .args([
             "playbook",
@@ -169,7 +169,7 @@ fn distill_cli_captures_replays_manages_and_promotes_auto_to_rung0() {
     assert!(show_out.status.success());
     assert!(String::from_utf8_lossy(&show_out.stdout).contains("url_template"));
 
-    // 3. `rscr distill replay` on a dynamic sibling URL (/items/77)
+    // 3. `rscr playbook distill replay` on a dynamic sibling URL (/items/77)
     let replay_out = Command::new(bin())
         .args([
             "playbook",
@@ -241,7 +241,7 @@ fn distill_cli_captures_replays_manages_and_promotes_auto_to_rung0() {
         "unexpected no_distill_doc: {no_distill_doc}"
     );
 
-    // 6. `rscr distill remove` deletes the playbook
+    // 6. `rscr playbook distill remove` deletes the playbook
     let rm_out = Command::new(bin())
         .args([
             "playbook",

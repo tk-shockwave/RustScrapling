@@ -155,7 +155,7 @@ impl XBackendsHealthReport {
         )
     }
 
-    /// Serialize the report to structured JSON for `rscr doctor` and `rscr x doctor`.
+    /// Serialize the report to structured JSON for `rscr doctor` and `rscr source x doctor`.
     pub fn to_json(&self) -> Value {
         let reachable_backends = self.reachable_backends_count();
         let reachable_nitter = self.reachable_nitter_count();

@@ -1190,7 +1190,7 @@ pub fn audit_transport_alignment(
                     declared.id,
                     declared.tls.cipher_suites.len(),
                 ),
-                hint: "Use a matching --impersonate profile or refresh the transport profile via `rscr persona capture-transport`".into(),
+                hint: "Use a matching --impersonate profile or refresh the transport profile via `rscr doctor persona capture-transport`".into(),
             });
         }
 

@@ -218,7 +218,7 @@ fn youtube_manual_captions_chapters_links_and_query_pipeline_via_media_and_get()
 
     let bin = env!("CARGO_BIN_EXE_rustscrapling");
 
-    // 1. `rscr media` selects manual English captions over ASR, includes chapters & links.
+    // 1. `rscr source media` selects manual English captions over ASR, includes chapters & links.
     let out = Command::new(bin)
         .args([
             "source",
@@ -231,7 +231,7 @@ fn youtube_manual_captions_chapters_links_and_query_pipeline_via_media_and_get()
             "--direct",
         ])
         .output()
-        .expect("run rscr media youtube");
+        .expect("run rscr source media youtube");
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -270,7 +270,7 @@ fn youtube_manual_captions_chapters_links_and_query_pipeline_via_media_and_get()
             "--direct",
         ])
         .output()
-        .expect("run rscr media ja");
+        .expect("run rscr source media ja");
     assert!(
         out_ja.status.success(),
         "stderr: {}",
@@ -434,7 +434,7 @@ fn podcast_rss_extracts_transcript_chapters_and_show_notes_without_downloading_e
         "md={md}"
     );
 
-    // 2. `rscr media --episode 2 --md` selects Episode 9 (WebVTT).
+    // 2. `rscr source media --episode 2 --md` selects Episode 9 (WebVTT).
     let out_ep2 = Command::new(bin)
         .args([
             "source",
@@ -446,7 +446,7 @@ fn podcast_rss_extracts_transcript_chapters_and_show_notes_without_downloading_e
             "--direct",
         ])
         .output()
-        .expect("run rscr media episode 2");
+        .expect("run rscr source media episode 2");
     assert!(
         out_ep2.status.success(),
         "stderr: {}",
@@ -488,7 +488,7 @@ fn standalone_webvtt_url_extracts_cues_with_speakers() {
     let out = Command::new(bin)
         .args(["source", "media", &vtt_url, "--md", "--direct"])
         .output()
-        .expect("run rscr media vtt");
+        .expect("run rscr source media vtt");
     assert!(
         out.status.success(),
         "stderr: {}",

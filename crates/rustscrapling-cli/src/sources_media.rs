@@ -1,5 +1,5 @@
 //! Pure-HTTP media transcript & chapter extraction CLI subcommand and pipeline
-//! adapter (`rscr media <URL>`, Issue #305).
+//! adapter (`rscr source media <URL>`, Issue #305).
 //!
 //! Supports:
 //! - YouTube watch URLs (`timedtext` JSON3 / WebVTT / XML, manual captions
@@ -1133,7 +1133,7 @@ async fn extract_media_from_response_inner(
     ))
 }
 
-/// Entry point for `rscr media <URL>`.
+/// Entry point for `rscr source media <URL>`.
 pub fn run(args: MediaArgs) -> Result<(), String> {
     args.output_controls.check_options(args.format)?;
     if args.timeout == 0 {

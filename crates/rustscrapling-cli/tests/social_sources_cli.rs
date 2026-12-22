@@ -1,5 +1,5 @@
 //! Deterministic local mock-server integration tests for login-free emerging
-//! SNS & collective-intelligence source adapters (`rscr social ...`, Issue #306).
+//! SNS & collective-intelligence source adapters (`rscr source social ...`, Issue #306).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};

@@ -24,6 +24,8 @@ use std::process::ExitCode;
 use serde_json::{json, Map, Value};
 use url::Url;
 
+use crate::ai_ergonomics::KNOWN_CLI_SUBCOMMANDS;
+
 /// Canonical exit codes returned by `rustscrapling` / `rscr`.
 pub const EXIT_OTHER: u8 = 1;
 pub const EXIT_INVALID_ARGS: u8 = 2;
@@ -34,51 +36,6 @@ pub const EXIT_CONTENT_INSUFFICIENT: u8 = 6;
 
 const CANONICAL_BIN: &str = "rustscrapling";
 const SHORT_BIN: &str = "rscr";
-
-/// Sorted alphabetically for O(log N) binary search.
-const KNOWN_SUBCOMMANDS: &[&str] = &[
-    "adapter",
-    "app",
-    "auth",
-    "auto",
-    "brain",
-    "crawl",
-    "daemon",
-    "delete",
-    "doctor",
-    "dossier",
-    "extract",
-    "fetch",
-    "get",
-    "install",
-    "learning",
-    "ledger",
-    "map",
-    "mcp",
-    "md",
-    "media",
-    "network",
-    "official",
-    "persona",
-    "plugin",
-    "post",
-    "put",
-    "relocate",
-    "replay",
-    "research",
-    "scrape",
-    "select",
-    "selector-gen",
-    "session",
-    "shell",
-    "similar",
-    "skills",
-    "social",
-    "stealth",
-    "vault",
-    "verify",
-    "x",
-];
 
 /// CLI flags that consume the following argv token as their value.
 /// Used solely to skip flag values (such as `--proxy` URLs or `-H` headers)
@@ -270,7 +227,7 @@ impl<'a> InvocationContext<'a> {
             ctx.target_url = Some(first);
             2
         } else {
-            if KNOWN_SUBCOMMANDS.binary_search(&first).is_ok() {
+            if KNOWN_CLI_SUBCOMMANDS.contains(&first) {
                 ctx.subcommand = Some(first);
             } else if !first.starts_with('-') {
                 ctx.unknown_subcommand = Some(first);
@@ -296,22 +253,8 @@ impl<'a> InvocationContext<'a> {
         };
 
         let is_extract = ctx.subcommand == Some("extract");
-        let accept_url_positional = ctx.unknown_subcommand.is_some()
-            || matches!(
-                ctx.subcommand,
-                Some(
-                    "auto"
-                        | "get"
-                        | "fetch"
-                        | "stealth"
-                        | "post"
-                        | "put"
-                        | "delete"
-                        | "md"
-                        | "scrape"
-                        | "extract"
-                )
-            );
+        let accept_url_positional =
+            ctx.unknown_subcommand.is_some() || matches!(ctx.subcommand, Some("auto" | "extract"));
 
         let mut i = start_idx;
         let mut after_double_dash = false;
@@ -384,10 +327,7 @@ impl<'a> InvocationContext<'a> {
 
     fn is_http_only_command(&self) -> bool {
         match self.subcommand {
-            Some("get" | "post" | "put" | "delete" | "md" | "scrape") => true,
-            Some("auto") => self
-                .auto_tier
-                .is_some_and(|tier| tier.eq_ignore_ascii_case("http")),
+            Some("auto") => self.auto_tier == Some("http"),
             Some("extract") => matches!(
                 self.nested_subcommand,
                 Some("get" | "post" | "put" | "delete")
@@ -398,7 +338,7 @@ impl<'a> InvocationContext<'a> {
 
     fn is_browser_command(&self) -> bool {
         match self.subcommand {
-            Some("fetch" | "stealth") => true,
+            Some("auto") => matches!(self.auto_tier, Some("browser" | "stealth")),
             Some("extract") => matches!(self.nested_subcommand, Some("fetch" | "stealthy-fetch")),
             _ => false,
         }
@@ -413,11 +353,8 @@ impl<'a> InvocationContext<'a> {
                 return true;
             }
         }
-        match self.subcommand {
-            Some("post" | "put" | "delete") => true,
-            Some("extract") => matches!(self.nested_subcommand, Some("post" | "put" | "delete")),
-            _ => false,
-        }
+        self.subcommand == Some("extract")
+            && matches!(self.nested_subcommand, Some("post" | "put" | "delete"))
     }
 
     /// Read-only command name suitable for `--timeout`, `--retries`, `--direct`,
@@ -428,11 +365,7 @@ impl<'a> InvocationContext<'a> {
             return None;
         }
         match self.subcommand {
-            Some("get") => Some("get"),
-            Some("fetch") => Some("fetch"),
-            Some("stealth") => Some("stealth"),
-            Some("md") => Some("md"),
-            Some("auto" | "scrape" | "extract") | None => Some("auto"),
+            Some("auto" | "extract") | None => Some("auto"),
             Some(_) => None,
         }
     }
@@ -777,7 +710,7 @@ fn shell_token(arg: &str) -> Cow<'_, str> {
 fn bumped_timeout_secs_for(subcommand: Option<&str>, current: Option<u64>) -> u64 {
     match current {
         None => match subcommand {
-            Some("auto" | "get" | "fetch" | "stealth") => 60,
+            Some("auto") => 60,
             _ => 30,
         },
         Some(0..=15) => 30,
@@ -843,6 +776,11 @@ fn extract_suggested_command(ctx: &InvocationContext<'_>, safe_url: Option<&str>
         ),
         None => format!("{CANONICAL_BIN} extract {sub} <URL> <OUTPUT_FILE>"),
     }
+}
+
+/// `auto` pinned to one tier, for a page the current tier could not read.
+fn auto_tier_command(url: &str, tier: &str) -> String {
+    format!("{CANONICAL_BIN} auto {} --tier {tier}", shell_token(url))
 }
 
 fn to_short_recovery_command(cmd: &str) -> String {
@@ -955,13 +893,13 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
             if ctx.subcommand == Some("extract") {
                 Some(extract_suggested_command(ctx, get_safe_url()))
             } else if let Some((_, matched)) = typo_suggestion {
-                Some(match get_safe_url() {
+                // Only `auto` takes a bare URL.
+                Some(match get_safe_url().filter(|_| matched == "auto") {
                     Some(url) => format!("{CANONICAL_BIN} {matched} {}", shell_token(url)),
                     None => format!("{CANONICAL_BIN} {matched} --help"),
                 })
             } else {
                 ctx.subcommand
-                    .filter(|sub| KNOWN_SUBCOMMANDS.binary_search(sub).is_ok())
                     .map(|sub| format!("{CANONICAL_BIN} {sub} --help"))
             }
         }
@@ -997,7 +935,7 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
             .zip(get_safe_url())
             .map(|(cmd, url)| format!("{CANONICAL_BIN} {cmd} {} --direct", shell_token(url))),
 
-        "x_backend_unavailable" => Some(String::from("rustscrapling x doctor --probe")),
+        "x_backend_unavailable" => Some(String::from("rustscrapling source x doctor --probe")),
 
         "transport" => {
             if is_redirect_loop(message, hint) {
@@ -1008,7 +946,10 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
                         let cmd = retry_cmd.unwrap_or("auto");
                         format!("{CANONICAL_BIN} {cmd} {}", shell_token(&root))
                     } else {
-                        format!("{CANONICAL_BIN} get {} --no-redirects", shell_token(url))
+                        format!(
+                            "{CANONICAL_BIN} auto {} --tier http --no-redirects",
+                            shell_token(url)
+                        )
                     }
                 })
             } else if is_proxy_transport(message, hint) {
@@ -1031,10 +972,10 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
                 None
             } else if browser_already_tried {
                 suggested_action = "use_stealth";
-                get_safe_url().map(|url| format!("{CANONICAL_BIN} stealth {}", shell_token(url)))
+                get_safe_url().map(|url| auto_tier_command(url, "stealth"))
             } else {
                 suggested_action = "escalate_browser";
-                get_safe_url().map(|url| format!("{CANONICAL_BIN} fetch {}", shell_token(url)))
+                get_safe_url().map(|url| auto_tier_command(url, "browser"))
             }
         }
 
@@ -1051,7 +992,7 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
                 })
             } else {
                 suggested_action = "escalate_browser";
-                get_safe_url().map(|url| format!("{CANONICAL_BIN} fetch {}", shell_token(url)))
+                get_safe_url().map(|url| auto_tier_command(url, "browser"))
             }
         }
 
@@ -1082,7 +1023,7 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
             } else if ctx.is_mutating_command() {
                 None
             } else {
-                get_safe_url().map(|url| format!("{CANONICAL_BIN} fetch {}", shell_token(url)))
+                get_safe_url().map(|url| auto_tier_command(url, "browser"))
             }
         }
 
@@ -1090,31 +1031,22 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
             if ctx.is_mutating_command() {
                 None
             } else {
-                get_safe_url().map(|url| format!("{CANONICAL_BIN} fetch {}", shell_token(url)))
+                get_safe_url().map(|url| auto_tier_command(url, "browser"))
             }
         }
 
         "render_failed" => {
-            let next_cmd = match ctx.subcommand {
-                Some("stealth") => {
-                    suggested_action = "retry";
-                    "stealth"
-                }
-                Some("fetch") => {
-                    suggested_action = "retry";
-                    "stealth"
-                }
-                _ => "fetch",
+            let next_tier = if ctx.is_browser_command() {
+                suggested_action = "retry";
+                "stealth"
+            } else {
+                "browser"
             };
             if ctx.is_mutating_command() {
                 None
             } else {
-                get_safe_url().map(|url| {
-                    format!(
-                        "{CANONICAL_BIN} {next_cmd} {} --timeout {bumped}",
-                        shell_token(url)
-                    )
-                })
+                get_safe_url()
+                    .map(|url| format!("{} --timeout {bumped}", auto_tier_command(url, next_tier)))
             }
         }
 
@@ -1174,7 +1106,7 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
                 Some(String::from("rscr install obscura"))
             }
         }
-        "x_backend_unavailable" => Some(String::from("rscr x doctor --probe")),
+        "x_backend_unavailable" => Some(String::from("rscr source x doctor --probe")),
         "invalid_url" => {
             if let Some(cmd) = suggested_command.as_deref() {
                 Some(to_short_recovery_command(cmd))
@@ -1323,63 +1255,65 @@ pub fn exit_codes_catalog() -> Value {
     ])
 }
 
+/// Every `error.kind` label the catalog documents.
+const ERROR_KINDS: &[&str] = &[
+    "invalid_request",
+    "invalid_arguments",
+    "invalid_url",
+    "stage_timeout",
+    "timeout",
+    "rate_limited",
+    "source_refused",
+    "blocked",
+    "blocked_by_policy",
+    "bot_wall",
+    "login_required",
+    "login_wall",
+    "auth_required",
+    "auth_consent_required",
+    "auth_scope",
+    "auth_busy",
+    "auth_store",
+    "empty",
+    "needs_rendering",
+    "thin",
+    "soft_404",
+    "render_failed",
+    "unavailable",
+    "browser_missing",
+    "browser_unavailable",
+    "browser_sandbox_unavailable",
+    "browser",
+    "x_backend_unavailable",
+    "source_http",
+    "http_status",
+    "dns",
+    "connection_refused",
+    "connection_reset",
+    "unexpected_eof",
+    "tls_rejected",
+    "tls_handshake",
+    "tls",
+    "proxy",
+    "transport",
+    "output_too_large",
+    "body_too_large",
+    "unsupported_content",
+    "decode_failed",
+    "pdf_encrypted",
+    "pdf_image_only",
+    "not_found",
+    "parse",
+    "io",
+    "storage",
+    "not_running",
+    "unsupported",
+];
+
 /// Machine-readable error kind catalog exported in `--help-json`, derived from
 /// the exact same rules as runtime stderr enrichment.
 pub fn error_kinds_catalog() -> Value {
-    const KINDS: &[&str] = &[
-        "invalid_request",
-        "invalid_arguments",
-        "invalid_url",
-        "stage_timeout",
-        "timeout",
-        "rate_limited",
-        "source_refused",
-        "blocked",
-        "blocked_by_policy",
-        "bot_wall",
-        "login_required",
-        "login_wall",
-        "auth_required",
-        "auth_consent_required",
-        "auth_scope",
-        "auth_busy",
-        "auth_store",
-        "empty",
-        "needs_rendering",
-        "thin",
-        "soft_404",
-        "render_failed",
-        "unavailable",
-        "browser_missing",
-        "browser_unavailable",
-        "browser_sandbox_unavailable",
-        "browser",
-        "x_backend_unavailable",
-        "source_http",
-        "http_status",
-        "dns",
-        "connection_refused",
-        "connection_reset",
-        "unexpected_eof",
-        "tls_rejected",
-        "tls_handshake",
-        "tls",
-        "proxy",
-        "transport",
-        "output_too_large",
-        "body_too_large",
-        "unsupported_content",
-        "decode_failed",
-        "pdf_encrypted",
-        "pdf_image_only",
-        "not_found",
-        "parse",
-        "io",
-        "storage",
-        "not_running",
-        "unsupported",
-    ];
-    let items: Vec<Value> = KINDS
+    let items: Vec<Value> = ERROR_KINDS
         .iter()
         .map(|&kind| {
             let (exit_code, retryable, suggested_action) = base_meta_for_kind(kind);
@@ -1470,7 +1404,16 @@ mod tests {
                 "waf_vendor": "akamai"
             }
         });
-        let (out, code) = enrich(input, &["rscr", "get", "https://example.com/blocked"]);
+        let (out, code) = enrich(
+            input,
+            &[
+                "rscr",
+                "auto",
+                "https://example.com/blocked",
+                "--tier",
+                "http",
+            ],
+        );
         assert_eq!(code, ExitCode::from(4));
         assert_eq!(out["schema_version"], 1);
         assert_eq!(out["error"]["kind"], "source_refused");
@@ -1503,8 +1446,20 @@ mod tests {
         });
         for argv in [
             &["rustscrapling", "auto", "https://example.com/"][..],
-            &["rustscrapling", "fetch", "https://example.com/"][..],
-            &["rustscrapling", "stealth", "https://example.com/"][..],
+            &[
+                "rustscrapling",
+                "auto",
+                "https://example.com/",
+                "--tier",
+                "browser",
+            ][..],
+            &[
+                "rustscrapling",
+                "auto",
+                "https://example.com/",
+                "--tier",
+                "stealth",
+            ][..],
             &["rscr", "https://example.com/"][..],
             &[
                 "rustscrapling",
@@ -1569,7 +1524,7 @@ mod tests {
             err,
             &[
                 "rustscrapling",
-                "get",
+                "auto",
                 "--proxy",
                 "http://proxyuser:proxypass@proxy.internal:8080",
                 "-H",
@@ -1585,7 +1540,7 @@ mod tests {
         let cmd = out["error"]["suggested_command"].as_str().unwrap();
         assert_eq!(
             cmd,
-            "rustscrapling get 'https://example.com/report?id=7' --direct"
+            "rustscrapling auto 'https://example.com/report?id=7' --direct"
         );
         for forbidden in [
             "proxyuser",
@@ -1610,13 +1565,13 @@ mod tests {
                 "hint": "check proxy URL and credentials"
             }
         });
-        let (out, code) = enrich(err, &["rustscrapling", "get", "https://example.com/a"]);
+        let (out, code) = enrich(err, &["rustscrapling", "auto", "https://example.com/a"]);
         assert_eq!(code, ExitCode::from(3));
         assert_eq!(out["error"]["retryable"], true);
         assert_eq!(out["error"]["suggested_action"], "check_proxy");
         assert_eq!(
             out["error"]["suggested_command"],
-            "rustscrapling get https://example.com/a --direct"
+            "rustscrapling auto https://example.com/a --direct"
         );
     }
 
@@ -1669,6 +1624,8 @@ mod tests {
             err,
             &[
                 "rustscrapling",
+                "auto",
+                "--method",
                 "post",
                 "https://example.com/api/submit",
                 "--data",
@@ -1803,7 +1760,7 @@ mod tests {
             "error": {
                 "kind": "transport",
                 "message": "Browser navigation hit a redirect loop (too many redirects) at https://gigazine.net/news/",
-                "hint": "Target URL triggered a browser redirect loop; try the canonical URL (https://gigazine.net/) or inspect redirects with `rscr get --no-redirects`"
+                "hint": "Target URL triggered a browser redirect loop; try the canonical URL (https://gigazine.net/) or inspect redirects with `rscr auto <URL> --tier http --no-redirects`"
             }
         });
         let (out, code) = enrich(err, &["rscr", "auto", "https://gigazine.net/news/"]);
@@ -1827,7 +1784,7 @@ mod tests {
         assert_eq!(root_out["error"]["suggested_action"], "check_redirects");
         assert_eq!(
             root_out["error"]["suggested_command"],
-            "rustscrapling get https://gigazine.net/ --no-redirects"
+            "rustscrapling auto https://gigazine.net/ --tier http --no-redirects"
         );
     }
 
@@ -1868,15 +1825,15 @@ mod tests {
         let cases: &[(&str, &[&str], &str, &str, u8)] = &[
             (
                 "bot_wall",
-                &["rscr", "get", "https://example.com/protected"],
-                "rscr fetch https://example.com/protected",
+                &["rscr", "auto", "https://example.com/protected"],
+                "rscr auto https://example.com/protected --tier browser",
                 "escalate_browser",
                 4,
             ),
             (
                 "soft_404",
-                &["rscr", "get", "https://example.com/app"],
-                "rscr fetch https://example.com/app",
+                &["rscr", "auto", "https://example.com/app"],
+                "rscr auto https://example.com/app --tier browser",
                 "escalate_browser",
                 6,
             ),
@@ -1889,15 +1846,21 @@ mod tests {
             ),
             (
                 "browser_missing",
-                &["rscr", "fetch", "https://example.com/spa"],
+                &[
+                    "rscr",
+                    "auto",
+                    "https://example.com/spa",
+                    "--tier",
+                    "browser",
+                ],
                 "rscr install obscura",
                 "install_browser",
                 1,
             ),
             (
                 "x_backend_unavailable",
-                &["rscr", "x", "search", "rust"],
-                "rscr x doctor --probe",
+                &["rscr", "source", "x", "search", "rust"],
+                "rscr source x doctor --probe",
                 "check_x_backends",
                 3,
             ),
@@ -1962,12 +1925,89 @@ mod tests {
                 "hint": "Try stealth"
             }
         });
-        let (out, code) = enrich(err, &["rscr", "fetch", "https://example.com/wall"]);
+        let (out, code) = enrich(
+            err,
+            &[
+                "rscr",
+                "auto",
+                "https://example.com/wall",
+                "--tier",
+                "browser",
+            ],
+        );
         assert_eq!(code, ExitCode::from(4));
         assert_eq!(out["error"]["suggested_action"], "use_stealth");
         assert_eq!(
             out["error"]["recovery_command"],
-            "rscr stealth https://example.com/wall"
+            "rscr auto https://example.com/wall --tier stealth"
+        );
+    }
+
+    /// #482: a suggested command must run on this version of the CLI.
+    #[test]
+    fn every_suggested_command_matches_clap_definitions() {
+        use crate::command_check;
+
+        const URL: &str = "https://example.com/page";
+        let argvs: &[&[&str]] = &[
+            &["rscr", URL],
+            &["rscr", "auto", URL, "--tier", "http"],
+            &["rscr", "auto", URL, "--tier", "browser"],
+            &["rscr", "auto", URL, "--tier", "stealth"],
+            &["rscr", "auto", URL, "--method", "post"],
+            &["rscr", "auto"],
+            &["rscr", "extract", "get", URL, "out.md"],
+            &["rscr", "extract", "fetch", URL, "out.md"],
+            &["rscr", "source", "x", "search", "rust"],
+            &["rscr", "daemon", "status"],
+            &["rscr", "auot", URL],
+            &["rscr", "soruce", URL],
+            &["rscr", "extarct", URL],
+            &["rscr", "fetch", URL],
+        ];
+        // Wording and attempts that select a branch inside one kind.
+        let messages = [
+            "failed",
+            "chrome is missing",
+            "too many redirects",
+            "proxy tunnel returned 407",
+        ];
+        let root = command_check::cli();
+        let mut checked = 0;
+        let mut problems = std::collections::BTreeSet::new();
+        for kind in ERROR_KINDS {
+            for argv in argvs {
+                for message in messages {
+                    for extra in [
+                        json!({}),
+                        json!({"attempts": [{"tier": "browser"}], "retry_after_s": 5}),
+                        json!({"status": 503, "final_url": "https://example.com/"}),
+                    ] {
+                        let mut error = json!({"kind": kind, "message": message, "hint": "h"});
+                        error
+                            .as_object_mut()
+                            .unwrap()
+                            .extend(extra.as_object().unwrap().clone());
+                        let (out, _) = enrich(json!({"schema_version": 1, "error": error}), argv);
+                        for field in ["suggested_command", "recovery_command"] {
+                            let Some(command) = out["error"][field].as_str() else {
+                                continue;
+                            };
+                            let command = command.rsplit(" && ").next().unwrap();
+                            checked += 1;
+                            if let Err(why) = command_check::check(&root, command) {
+                                problems.insert(format!("{kind}: {why}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 500, "only {checked} commands produced");
+        assert!(
+            problems.is_empty(),
+            "errors suggest commands the CLI does not have:\n{}",
+            problems.into_iter().collect::<Vec<_>>().join("\n")
         );
     }
 
@@ -2001,15 +2041,15 @@ mod tests {
                 "hint": "Run doctor"
             }
         });
-        let (out, _) = enrich(err, &["rscr", "x", "search", "rust"]);
+        let (out, _) = enrich(err, &["rscr", "source", "x", "search", "rust"]);
         let plain = format_human_stderr_hint(&out, false).expect("plain hint");
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("error[x_backend_unavailable]"));
-        assert!(plain.contains("rscr x doctor --probe"));
+        assert!(plain.contains("rscr source x doctor --probe"));
 
         let colored = format_human_stderr_hint(&out, true).expect("colored hint");
         assert!(colored.contains("\x1b[31m"));
-        assert!(colored.contains("rscr x doctor --probe"));
+        assert!(colored.contains("rscr source x doctor --probe"));
     }
 
     #[test]
@@ -2030,7 +2070,13 @@ mod tests {
             "https://example.com/articles/rust-2026?page=2&api_key=SECRET123&Authorization=Bearer%20tok&utm_source=x&session_id=abc",
         ]);
         let args_typo = os_args(&["rscr", "fetcc", "https://example.com/page?token=abc&q=rust"]);
-        let args_post = os_args(&["rscr", "post", "https://api.example.com/v1/submit"]);
+        let args_post = os_args(&[
+            "rscr",
+            "auto",
+            "https://api.example.com/v1/submit",
+            "--method",
+            "post",
+        ]);
 
         let cases: Vec<(String, &[OsString])> = vec![
             (

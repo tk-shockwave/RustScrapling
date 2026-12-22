@@ -806,6 +806,7 @@ fn run_diff(dir: Option<PathBuf>, name: Option<&str>, as_json: bool) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command_check;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -994,18 +995,15 @@ mod tests {
     /// flags and enum values of the current clap tree (#512).
     #[test]
     fn bundled_skill_command_examples_match_clap_definitions() {
-        let mut root = <crate::cli_args::Cli as clap::CommandFactory>::command();
-        root.build();
+        let root = command_check::cli();
         let mut checked = 0;
         let mut problems = Vec::new();
         for spec in BUNDLED_SKILLS {
             for template in std::iter::once(spec.full_template).chain(spec.compact_template) {
-                for example in rscr_examples(template) {
-                    for variant in expand_alternatives(&tokenize(example)) {
-                        checked += 1;
-                        if let Err(why) = check_example(&root, variant) {
-                            problems.push(format!("{}: `{example}`: {why}", spec.name));
-                        }
+                for example in command_check::examples(template) {
+                    checked += 1;
+                    if let Err(why) = command_check::check(&root, example) {
+                        problems.push(format!("{}: {why}", spec.name));
                     }
                 }
             }
@@ -1016,177 +1014,5 @@ mod tests {
             "bundled skills reference commands the CLI does not have:\n{}",
             problems.join("\n")
         );
-    }
-
-    /// `rscr ...` command lines inside inline code spans, cut at a following pipe.
-    fn rscr_examples(template: &str) -> Vec<&str> {
-        let mut out = Vec::new();
-        for code in template.split('`').skip(1).step_by(2) {
-            let mut rest = code;
-            while let Some(pos) = rest.find("rscr ") {
-                if pos > 0 && !rest[..pos].ends_with(' ') {
-                    rest = &rest[pos + 5..];
-                    continue;
-                }
-                let line = &rest[pos..];
-                let end = line.find(" | ").unwrap_or(line.len());
-                out.push(&line[..end]);
-                rest = &line[end..];
-            }
-        }
-        out
-    }
-
-    /// Whitespace split that keeps quoted values (with their quotes) as one token.
-    fn tokenize(line: &str) -> Vec<String> {
-        let mut tokens = Vec::new();
-        let mut current = String::new();
-        let mut quote = None;
-        for c in line.chars() {
-            match quote {
-                Some(q) => {
-                    current.push(c);
-                    if c == q {
-                        quote = None;
-                    }
-                }
-                None if c == '"' || c == '\'' => {
-                    quote = Some(c);
-                    current.push(c);
-                }
-                None if c.is_whitespace() => {
-                    if !current.is_empty() {
-                        tokens.push(std::mem::take(&mut current));
-                    }
-                }
-                None => current.push(c),
-            }
-        }
-        if !current.is_empty() {
-            tokens.push(current);
-        }
-        tokens
-    }
-
-    fn is_placeholder(token: &str) -> bool {
-        token.starts_with('<') || token.starts_with('"') || token.starts_with('\'')
-    }
-
-    /// Expands `[opt]`, `<a|b>` and `--x|--y` notation into concrete argument lists.
-    /// Lowercase alternatives inside `<a|b>` are literals (subcommands, values);
-    /// anything else in angle brackets, such as `<cmd>`, stays a placeholder.
-    /// `<URL>` becomes a real URL so the `rscr <URL>` shorthand is exercised.
-    fn expand_alternatives(tokens: &[String]) -> Vec<Vec<String>> {
-        let mut variants: Vec<Vec<String>> = vec![Vec::new()];
-        for token in tokens.iter().skip(1) {
-            let choices: Vec<String> = if token.starts_with('"') || token.starts_with('\'') {
-                vec![token.clone()]
-            } else {
-                let bare = token.trim_matches(|c| c == '[' || c == ']');
-                let angled = bare.strip_prefix('<').and_then(|b| b.strip_suffix('>'));
-                let inner = angled.unwrap_or(bare);
-                let alternation = inner.contains('|');
-                inner
-                    .split('|')
-                    .map(|alt| {
-                        let literal = alt
-                            .chars()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-                        if alt == "URL" {
-                            "https://example.com/".to_string()
-                        } else if angled.is_some() && !(alternation && literal) {
-                            format!("<{alt}>")
-                        } else {
-                            alt.to_string()
-                        }
-                    })
-                    .collect()
-            };
-            variants = variants
-                .into_iter()
-                .flat_map(|prefix| {
-                    choices.iter().map(move |choice| {
-                        let mut next = prefix.clone();
-                        next.push(choice.clone());
-                        next
-                    })
-                })
-                .collect();
-        }
-        variants
-    }
-
-    /// Walks the clap tree the way the binary would after `preprocess_args`.
-    fn check_example(root: &clap::Command, args: Vec<String>) -> Result<(), String> {
-        let mut raw: Vec<std::ffi::OsString> = vec!["rscr".into()];
-        raw.extend(args.into_iter().map(Into::into));
-        let args: Vec<String> = crate::ai_ergonomics::preprocess_args(raw)?
-            .into_iter()
-            .skip(1)
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let mut cmd = root;
-        let mut path = vec!["rscr".to_string()];
-        let mut iter = args.iter().map(String::as_str);
-        while let Some(token) = iter.next() {
-            if token == "..." || token == "--" {
-                return Ok(());
-            }
-            let found = if let Some(long) = token.strip_prefix("--") {
-                let (name, inline) = match long.split_once('=') {
-                    Some((name, value)) => (name, Some(value)),
-                    None => (long, None),
-                };
-                if name == "help-json" || name == "help" {
-                    continue;
-                }
-                cmd.get_arguments()
-                    .find(|a| {
-                        a.get_long() == Some(name)
-                            || a.get_all_aliases().is_some_and(|al| al.contains(&name))
-                    })
-                    .map(|a| (a, inline))
-                    .ok_or_else(|| format!("`{}` has no flag --{name}", path.join(" ")))?
-            } else if let Some(short) = token.strip_prefix('-').filter(|s| s.len() == 1) {
-                let c = short.chars().next().unwrap_or_default();
-                cmd.get_arguments()
-                    .find(|a| a.get_short() == Some(c))
-                    .map(|a| (a, None))
-                    .ok_or_else(|| format!("`{}` has no flag -{c}", path.join(" ")))?
-            } else {
-                if cmd.has_subcommands() {
-                    if let Some(sub) = cmd.find_subcommand(token) {
-                        path.push(sub.get_name().to_string());
-                        cmd = sub;
-                        continue;
-                    }
-                    if cmd.get_positionals().next().is_none() {
-                        if is_placeholder(token) {
-                            return Ok(());
-                        }
-                        return Err(format!("`{}` has no subcommand `{token}`", path.join(" ")));
-                    }
-                }
-                continue;
-            };
-            let (arg, inline) = found;
-            let takes_value = arg.get_num_args().is_some_and(|n| n.min_values() > 0);
-            let value = match inline {
-                Some(v) => Some(v),
-                None if takes_value => iter.next(),
-                None => None,
-            };
-            let possible = arg.get_possible_values();
-            if let Some(v) = value.filter(|v| !is_placeholder(v) && !possible.is_empty()) {
-                if !possible.iter().any(|p| p.matches(v, false)) {
-                    return Err(format!(
-                        "`{}` --{} does not accept `{v}`",
-                        path.join(" "),
-                        arg.get_long().unwrap_or_default()
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 }

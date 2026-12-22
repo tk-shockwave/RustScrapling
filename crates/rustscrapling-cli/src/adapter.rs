@@ -1,4 +1,4 @@
-//! `rscr adapter` — HAR-to-API compiler CLI (`learn`, `list`, `show`, `check`,
+//! `rscr playbook adapter` — HAR-to-API compiler CLI (`learn`, `list`, `show`, `check`,
 //! `run`, `remove`) with Read-Only Auth Vault secret isolation and schema-drift
 //! fallback (#309).
 
@@ -218,7 +218,7 @@ fn adapter_broken_error(broken: &AdapterBroken) -> String {
         "error": {
             "kind": "adapter_broken",
             "message": broken.to_string(),
-            "hint": "Re-learn the adapter with `rscr adapter learn --har <session.har>` or re-run with `--fallback` / `--fallback-url <URL>`",
+            "hint": "Re-learn the adapter with `rscr playbook adapter learn --har <session.har>` or re-run with `--fallback` / `--fallback-url <URL>`",
             "adapter_broken": broken,
         }
     })
@@ -482,7 +482,7 @@ fn run_show(id: &str, store_dir: Option<&Path>, raw: bool) -> Result<(), String>
         typed_error(
             "invalid_arguments",
             &e,
-            "Run `rscr adapter list` to inspect available adapters",
+            "Run `rscr playbook adapter list` to inspect available adapters",
         )
     })?;
     if raw {
@@ -513,7 +513,7 @@ fn run_check(
         typed_error(
             "invalid_arguments",
             &e,
-            "Run `rscr adapter list` to inspect available adapters",
+            "Run `rscr playbook adapter list` to inspect available adapters",
         )
     })?;
     let target_url = url_override
@@ -595,7 +595,7 @@ fn run_execute(
             typed_error(
                 "invalid_arguments",
                 &e,
-                "Run `rscr adapter list` to inspect available adapters",
+                "Run `rscr playbook adapter list` to inspect available adapters",
             )
         })?;
         let u = if target_is_url {
@@ -612,7 +612,7 @@ fn run_execute(
                 typed_error(
                     "invalid_arguments",
                     &format!("no learned adapter matches URL '{target}'"),
-                    "Learn one with `rscr adapter learn --har <session.har>` or pass `--adapter <ID>`",
+                    "Learn one with `rscr playbook adapter learn --har <session.har>` or pass `--adapter <ID>`",
                 )
             })?;
         (a, target.to_owned())
@@ -796,7 +796,7 @@ fn run_remove(id: &str, store_dir: Option<&Path>) -> Result<(), String> {
         typed_error(
             "invalid_arguments",
             &e,
-            "Run `rscr adapter list` to inspect available adapters",
+            "Run `rscr playbook adapter list` to inspect available adapters",
         )
     })?;
     print_json(&json!({
@@ -840,7 +840,7 @@ mod tests {
             black_box(typed_error(
                 "invalid_arguments",
                 "adapter 'demo' not found",
-                "Run `rscr adapter list` to inspect available adapters",
+                "Run `rscr playbook adapter list` to inspect available adapters",
             ));
         }
         let d_err = t0.elapsed();
