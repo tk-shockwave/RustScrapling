@@ -26,6 +26,7 @@ rustscrapling-browser = { path = "../rustscrapling-browser" }
 rustscrapling-spider = { path = "../rustscrapling-spider" }
 rustscrapling-daemon = { path = "../rustscrapling-daemon", features = ["fetch-integration"] }
 rustscrapling-mcp = { path = "../rustscrapling-mcp" }
+rustscrapling-request = { path = "../rustscrapling-request" }
 clap.workspace = true
 url.workspace = true
 serde_json.workspace = true

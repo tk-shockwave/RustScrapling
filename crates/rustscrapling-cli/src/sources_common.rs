@@ -20,8 +20,8 @@ use rustscrapling_http::HttpResponse;
 use serde_json::{json, Map, Value};
 use url::Url;
 
-use crate::network::{OutputFormat, RequestOptions};
-use crate::output_controls::OutputControlArgs;
+use rustscrapling_request::output_controls::OutputControlArgs;
+use rustscrapling_request::{OutputFormat, RequestOptions};
 
 // ---------------------------------------------------------------------------
 // Untrusted Content Sanitization & Wrapping
@@ -397,7 +397,7 @@ pub fn validate_redirect_target(
 // ---------------------------------------------------------------------------
 
 /// Minimal options needed to construct a passthrough [`RequestOptions`] for
-/// `crate::network::emit_output` in HTTP-only source adapters (`sources_official`,
+/// `rustscrapling_request::emit_output` in HTTP-only source adapters (`sources_official`,
 /// `sources_media`).
 pub struct PassthroughRequestOpts {
     pub format: OutputFormat,
@@ -455,7 +455,7 @@ pub fn build_passthrough_request_options(opts: PassthroughRequestOpts) -> Reques
         no_adapter: false,
         adapter_dir: None,
         unfold: false,
-        limitbreak: crate::limitbreak::LimitBreakArgs {
+        limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs {
             limitbreak: false,
             profile: None,
         },

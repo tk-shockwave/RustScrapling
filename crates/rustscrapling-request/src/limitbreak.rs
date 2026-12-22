@@ -6,7 +6,6 @@
 use std::sync::Arc;
 
 use clap::{Args, ValueEnum};
-use rustscrapling_daemon::LimitBreakInfo;
 use rustscrapling_fetch::{
     LimitBreakConfig, LimitBreakProfile, LimitBreakReceipt, LimitBreakRuntime,
 };
@@ -81,16 +80,6 @@ impl LimitBreakArgs {
             )
         })?;
         Ok(Some(Arc::new(runtime)))
-    }
-}
-
-pub fn daemon_info(runtime: Option<&LimitBreakRuntime>) -> LimitBreakInfo {
-    match runtime {
-        Some(lb) => LimitBreakInfo {
-            enabled: lb.limitbreak_enabled(),
-            profile: lb.profile().map(|p| p.as_str().to_owned()),
-        },
-        None => LimitBreakInfo::default(),
     }
 }
 

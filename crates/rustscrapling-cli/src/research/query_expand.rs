@@ -292,7 +292,7 @@ fn make_provider_http_client(cfg: &SearchConfig) -> Result<Option<HttpClient>, S
         return Ok(None);
     }
     let provider_options = HttpOptions {
-        direct: cfg.direct || crate::policy::public_only(),
+        direct: cfg.direct || rustscrapling_request::policy::public_only(),
         timeout: Duration::from_secs(cfg.timeout),
         block_internal_destinations: false,
         ..HttpOptions::default()
@@ -352,7 +352,7 @@ async fn execute_single_search(
             shared
         } else {
             let provider_options = HttpOptions {
-                direct: cfg.direct || crate::policy::public_only(),
+                direct: cfg.direct || rustscrapling_request::policy::public_only(),
                 timeout: Duration::from_secs(cfg.timeout),
                 block_internal_destinations: false,
                 ..HttpOptions::default()

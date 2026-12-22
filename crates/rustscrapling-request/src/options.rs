@@ -14,17 +14,14 @@ use serde_json::{json, Value};
 
 use super::{OutputFormat, RequestOptions};
 
-pub(super) fn should_negotiate_markdown(
-    options: &RequestOptions,
-    default_markdown_intent: bool,
-) -> bool {
+pub fn should_negotiate_markdown(options: &RequestOptions, default_markdown_intent: bool) -> bool {
     !matches!(options.format, OutputFormat::Html)
         && (default_markdown_intent
             || matches!(options.format, OutputFormat::Md)
             || options.llms_txt)
 }
 
-pub(super) fn attach_native_markdown_metadata(
+pub fn attach_native_markdown_metadata(
     document: &mut Value,
     decoded: &str,
     source: Option<rustscrapling_http::NativeMarkdownSource>,
@@ -60,7 +57,7 @@ pub(super) fn attach_native_markdown_metadata(
     }
 }
 
-pub(super) fn attach_archive_metadata(
+pub fn attach_archive_metadata(
     document: &mut Value,
     archive: Option<&rustscrapling_fetch::ArchiveMetadata>,
 ) {
@@ -70,7 +67,7 @@ pub(super) fn attach_archive_metadata(
     attach_archive_metadata_fields(document, archive);
 }
 
-pub(super) fn attach_archive_metadata_fields(
+pub fn attach_archive_metadata_fields(
     document: &mut Value,
     archive: &rustscrapling_fetch::ArchiveMetadata,
 ) {
@@ -88,7 +85,7 @@ pub(super) fn attach_archive_metadata_fields(
     }
 }
 
-pub(super) fn attach_mirror_metadata(
+pub fn attach_mirror_metadata(
     document: &mut Value,
     mirror: Option<&rustscrapling_fetch::MirrorMetadata>,
 ) {
@@ -111,7 +108,7 @@ pub(super) fn attach_mirror_metadata(
     }
 }
 
-pub(super) fn resolve_mirror_router(
+pub fn resolve_mirror_router(
     options: &RequestOptions,
 ) -> Result<Option<std::sync::Arc<rustscrapling_fetch::MirrorRouter>>, String> {
     if options.no_mirror {
@@ -144,7 +141,7 @@ pub(super) fn resolve_mirror_router(
     Ok(None)
 }
 
-pub(super) fn resolve_distill_store(
+pub fn resolve_distill_store(
     options: &RequestOptions,
 ) -> Option<std::sync::Arc<rustscrapling_fetch::DistillStore>> {
     if options.no_distill {
@@ -164,7 +161,7 @@ pub(super) fn resolve_distill_store(
     }
 }
 
-pub(super) fn resolve_adapter_store(
+pub fn resolve_adapter_store(
     options: &RequestOptions,
 ) -> Option<std::sync::Arc<rustscrapling_fetch::AdapterStore>> {
     if options.no_adapter {
@@ -184,7 +181,7 @@ pub(super) fn resolve_adapter_store(
     }
 }
 
-pub(crate) fn archive_header_line(document: &Value) -> Option<String> {
+pub fn archive_header_line(document: &Value) -> Option<String> {
     if document.get("archived").and_then(Value::as_bool) != Some(true) {
         return None;
     }
@@ -208,7 +205,7 @@ pub(crate) fn archive_header_line(document: &Value) -> Option<String> {
     }
 }
 
-pub(super) fn resolve_persona(
+pub fn resolve_persona(
     options: &RequestOptions,
     fallback_persona: Option<&str>,
 ) -> Result<Option<(Persona, PersonaAuditReport)>, String> {
@@ -244,12 +241,7 @@ pub(super) fn resolve_persona(
     Ok(Some((persona, audit)))
 }
 
-#[cfg(test)]
-pub(super) fn resolve_fingerprint(options: &RequestOptions) -> FingerprintProfile {
-    resolve_fingerprint_with_persona(options, None)
-}
-
-pub(super) fn resolve_fingerprint_with_persona(
+pub fn resolve_fingerprint_with_persona(
     options: &RequestOptions,
     persona: Option<&Persona>,
 ) -> FingerprintProfile {
@@ -276,15 +268,7 @@ pub(super) fn resolve_fingerprint_with_persona(
 /// leaving `BrowserLaneOptions::fingerprint` as `None` (matching `daemon.rs`)
 /// lets Chrome keep its native OS timezone/locale consistently across the main
 /// frame, cross-origin Turnstile OOPIFs, and Workers.
-#[cfg(test)]
-pub(super) fn browser_lane_fingerprint(
-    options: &RequestOptions,
-    fingerprint: &FingerprintProfile,
-) -> Option<FingerprintProfile> {
-    browser_lane_fingerprint_with_persona(options, false, fingerprint)
-}
-
-pub(super) fn browser_lane_fingerprint_with_persona(
+pub fn browser_lane_fingerprint_with_persona(
     options: &RequestOptions,
     persona_active: bool,
     fingerprint: &FingerprintProfile,
@@ -301,7 +285,7 @@ pub(super) fn browser_lane_fingerprint_with_persona(
 
 /// Prepend a resolved persona's deterministic `browser_init_script()` before any
 /// caller-supplied `--init-script` so navigator/screen overrides run first (#310).
-pub(super) fn compose_browser_init_script(
+pub fn compose_browser_init_script(
     persona: Option<&Persona>,
     user_script: Option<InitScript>,
 ) -> Option<InitScript> {
@@ -319,7 +303,7 @@ pub(super) fn compose_browser_init_script(
 /// Validate `--init-script` before a browser is started, so a bad path is an
 /// argument error rather than a browser error (upstream
 /// `PlaywrightConfig.__post_init__` validates the same way).
-pub(super) fn browser_init_script(options: &RequestOptions) -> Result<Option<InitScript>, String> {
+pub fn browser_init_script(options: &RequestOptions) -> Result<Option<InitScript>, String> {
     let Some(path) = &options.init_script else {
         return Ok(None);
     };
@@ -334,7 +318,7 @@ pub(super) fn browser_init_script(options: &RequestOptions) -> Result<Option<Ini
 
 /// A browser-tier option has no meaning on an HTTP-only command; refusing it is
 /// better than returning a page the caller thinks was scripted.
-pub(crate) fn refuse_browser_only_options(options: &RequestOptions) -> Result<(), String> {
+pub fn refuse_browser_only_options(options: &RequestOptions) -> Result<(), String> {
     if options.init_script.is_some() {
         return Err(error(
             "invalid_arguments",
@@ -359,11 +343,11 @@ pub(crate) fn refuse_browser_only_options(options: &RequestOptions) -> Result<()
     Ok(())
 }
 
-pub(super) fn transport_options(args: &RequestOptions) -> HttpOptions {
+pub fn transport_options(args: &RequestOptions) -> HttpOptions {
     transport_options_with_persona(args, None)
 }
 
-pub(super) fn transport_options_with_persona(
+pub fn transport_options_with_persona(
     args: &RequestOptions,
     persona: Option<&Persona>,
 ) -> HttpOptions {
@@ -394,11 +378,11 @@ pub(super) fn transport_options_with_persona(
     options
 }
 
-pub(super) fn error(kind: &str, description: &str, hint: &str) -> String {
+pub fn error(kind: &str, description: &str, hint: &str) -> String {
     failure(kind, description, hint, None, None, &[], None)
 }
 
-pub(super) fn failure(
+pub fn failure(
     kind: &str,
     description: &str,
     hint: &str,
@@ -427,7 +411,7 @@ pub(super) fn failure(
 
 /// Returns `true` when an explicit `--proxy` or an environment proxy variable
 /// is active for this request (i.e. `--direct` was not passed) (#285).
-pub(crate) fn has_effective_proxy(options: &RequestOptions) -> bool {
+pub fn has_effective_proxy(options: &RequestOptions) -> bool {
     if options.direct {
         return false;
     }
@@ -460,7 +444,7 @@ pub(crate) fn has_effective_proxy(options: &RequestOptions) -> bool {
 ///   at default `--timeout 30`).
 /// - Proxy egress active: 3/5 of total timeout, capped at 20 s (18 s HTTP +
 ///   12 s browser at default `--timeout 30`), still reserving browser headroom.
-pub(crate) fn auto_cli_http_tier_budget(overall: Duration, proxy_active: bool) -> Duration {
+pub fn auto_cli_http_tier_budget(overall: Duration, proxy_active: bool) -> Duration {
     let (share, cap) = if proxy_active {
         (overall.saturating_mul(3) / 5, Duration::from_secs(20))
     } else {
@@ -474,7 +458,7 @@ pub(crate) fn auto_cli_http_tier_budget(overall: Duration, proxy_active: bool) -
     }
 }
 
-pub(crate) fn timeout_hint(proxy_active: bool) -> &'static str {
+pub fn timeout_hint(proxy_active: bool) -> &'static str {
     if proxy_active {
         "Increase --timeout (proxy egress detected; try a larger --timeout or --direct if the proxy is slow)"
     } else {
@@ -482,7 +466,7 @@ pub(crate) fn timeout_hint(proxy_active: bool) -> &'static str {
     }
 }
 
-pub(super) fn over_budget(options: &RequestOptions) -> String {
+pub fn over_budget(options: &RequestOptions) -> String {
     failure(
         FetchErrorKind::Timeout.as_str(),
         &format!(
@@ -497,14 +481,14 @@ pub(super) fn over_budget(options: &RequestOptions) -> String {
     )
 }
 
-pub(crate) fn fetch_error_with_proxy_context(mut err: FetchError, proxy_active: bool) -> String {
+pub fn fetch_error_with_proxy_context(mut err: FetchError, proxy_active: bool) -> String {
     if err.kind == FetchErrorKind::Timeout && proxy_active {
         err.hint = timeout_hint(true).to_string();
     }
     fetch_error(err)
 }
 
-pub(crate) fn fetch_error(err: FetchError) -> String {
+pub fn fetch_error(err: FetchError) -> String {
     let mut document = json!({ "schema_version": 1, "error": {
         "kind": err.kind.as_str(),
         "message": err.message,
@@ -534,7 +518,7 @@ pub(crate) fn fetch_error(err: FetchError) -> String {
     document.to_string()
 }
 
-pub(super) fn pdf_cli_error(err: PdfError) -> String {
+pub fn pdf_cli_error(err: PdfError) -> String {
     match err {
         PdfError::Encrypted => error(
             FetchErrorKind::PdfEncrypted.as_str(),

@@ -9,6 +9,7 @@ members = [
   "crates/rustscrapling-browser",
   "crates/rustscrapling-fetch",
   "crates/rustscrapling-spider",
+  "crates/rustscrapling-request",
   "crates/rustscrapling-daemon",
   "crates/rustscrapling-mcp",
   "crates/rustscrapling-cli",

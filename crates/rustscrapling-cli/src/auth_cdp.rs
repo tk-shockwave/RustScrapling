@@ -166,7 +166,7 @@ impl CdpAuthBrowserProvider {
             allow_plain_store,
             chrome_no_sandbox,
             navigation_timeout,
-            public_only: crate::policy::public_only(),
+            public_only: rustscrapling_request::policy::public_only(),
             session_locks: Mutex::new(HashMap::new()),
         }
     }

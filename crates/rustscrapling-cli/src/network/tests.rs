@@ -99,11 +99,11 @@ fn transport_options_scales_read_timeout_with_flag() {
         wait: None,
         wait_selector: None,
         unfold: false,
-        limitbreak: crate::limitbreak::LimitBreakArgs {
+        limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs {
             limitbreak: false,
             profile: None,
         },
-        output_controls: crate::output_controls::OutputControlArgs::default(),
+        output_controls: rustscrapling_request::output_controls::OutputControlArgs::default(),
     };
     let opts = transport_options(&args);
     assert_eq!(opts.timeout, Duration::from_secs(120));
@@ -130,7 +130,7 @@ fn fingerprint_cli_overrides_disable_daemon_and_take_precedence() {
         "ja-JP",
     ]);
     assert!(!daemon_compatible(&parsed.opts));
-    let fp = resolve_fingerprint(&parsed.opts);
+    let fp = resolve_fingerprint_with_persona(&parsed.opts, None);
     assert_eq!(fp.timezone, "Asia/Tokyo");
     assert_eq!(fp.locale, "ja-JP");
     assert_eq!(fp.accept_language, "ja-JP,ja;q=0.9,en-US;q=0.8,en;q=0.7");
@@ -151,12 +151,12 @@ fn browser_lane_fingerprint_omits_unrequested_os_default_overrides() {
     }
 
     let plain = Wrapper::parse_from(["test"]);
-    let plain_fp = resolve_fingerprint(&plain.opts);
-    assert!(browser_lane_fingerprint(&plain.opts, &plain_fp).is_none());
+    let plain_fp = resolve_fingerprint_with_persona(&plain.opts, None);
+    assert!(browser_lane_fingerprint_with_persona(&plain.opts, false, &plain_fp).is_none());
 
     let direct = Wrapper::parse_from(["test", "--direct"]);
-    let direct_fp = resolve_fingerprint(&direct.opts);
-    assert!(browser_lane_fingerprint(&direct.opts, &direct_fp).is_none());
+    let direct_fp = resolve_fingerprint_with_persona(&direct.opts, None);
+    assert!(browser_lane_fingerprint_with_persona(&direct.opts, false, &direct_fp).is_none());
 
     for argv in [
         &["test", "--proxy", "http://78.46.0.1:8080"][..],
@@ -166,9 +166,9 @@ fn browser_lane_fingerprint_omits_unrequested_os_default_overrides() {
         &["test", "--geoip-db", "/tmp/geoip.csv"][..],
     ] {
         let parsed = Wrapper::parse_from(argv);
-        let fp = resolve_fingerprint(&parsed.opts);
+        let fp = resolve_fingerprint_with_persona(&parsed.opts, None);
         assert!(
-            browser_lane_fingerprint(&parsed.opts, &fp).is_some(),
+            browser_lane_fingerprint_with_persona(&parsed.opts, false, &fp).is_some(),
             "expected override for {argv:?}"
         );
     }

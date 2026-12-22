@@ -619,7 +619,7 @@ pub fn run(args: ExtractArgs) -> Result<(), String> {
             a.css_selector.is_some(),
         ),
     };
-    crate::network::validate_extracted_content(
+    rustscrapling_request::format::validate_extracted_content(
         method,
         status,
         &text,

@@ -2349,6 +2349,7 @@ dependencies = [
  "rustscrapling-fetch",
  "rustscrapling-http",
  "rustscrapling-mcp",
+ "rustscrapling-request",
  "rustscrapling-select",
  "rustscrapling-spider",
  "serde_json",
@@ -2477,6 +2478,19 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "rustscrapling-request"
+version = "0.3.0"
+dependencies = [
+ "clap",
+ "rustscrapling-browser",
+ "rustscrapling-extract",
+ "rustscrapling-fetch",
+ "rustscrapling-http",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

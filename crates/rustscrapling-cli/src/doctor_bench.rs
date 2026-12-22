@@ -1523,7 +1523,7 @@ fn make_bench_http_client(timeout: Duration, allow_local: bool) -> Result<HttpCl
         ..HttpOptions::default()
     };
     if !allow_local {
-        crate::policy::guard_http(&mut opts);
+        rustscrapling_request::policy::guard_http(&mut opts);
     }
     HttpClient::new(opts).map_err(|e| format!("initializing benchmark HTTP client: {e}"))
 }

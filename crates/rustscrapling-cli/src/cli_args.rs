@@ -104,7 +104,7 @@ pub(crate) struct McpArgs {
     #[arg(long)]
     pub(crate) chrome_no_sandbox: bool,
     #[command(flatten)]
-    pub(crate) limitbreak: crate::limitbreak::LimitBreakArgs,
+    pub(crate) limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 }
 
 const ROOT_HELP_TEMPLATE: &str = "\
@@ -187,7 +187,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         explain: crate::batch_explain::ExplainArgs,
         #[command(flatten)]
-        options: crate::network::RequestOptions,
+        options: rustscrapling_request::RequestOptions,
     },
     /// Search the web, fetch top results concurrently, deduplicate, and emit cited Markdown/JSONL.
     Research(crate::research::ResearchArgs),
@@ -252,7 +252,7 @@ pub(crate) struct CrawlCommand {
     #[arg(short, long)]
     pub(crate) quiet: bool,
     #[command(flatten)]
-    pub(crate) limitbreak: crate::limitbreak::LimitBreakArgs,
+    pub(crate) limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 }
 
 #[derive(Subcommand)]

@@ -232,7 +232,7 @@ pub fn run(mut args: ResearchArgs) -> Result<(), String> {
             timeout: std::time::Duration::from_secs(args.timeout),
             ..HttpOptions::default()
         };
-        crate::policy::guard_http(&mut options);
+        rustscrapling_request::policy::guard_http(&mut options);
         let http = HttpClient::new(options)
             .map_err(|e| format!("initializing HTTP client: {e}"))?;
 
@@ -421,7 +421,7 @@ pub fn run(mut args: ResearchArgs) -> Result<(), String> {
             // so local RustXNG/SearXNG endpoints remain usable (#315). Fetched result URLs
             // and their redirects still go through the guarded `http` client above.
             let provider_options = HttpOptions {
-                direct: args.direct || crate::policy::public_only(),
+                direct: args.direct || rustscrapling_request::policy::public_only(),
                 timeout: std::time::Duration::from_secs(args.timeout),
                 block_internal_destinations: false,
                 ..HttpOptions::default()

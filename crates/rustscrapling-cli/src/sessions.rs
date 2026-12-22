@@ -208,7 +208,7 @@ pub(crate) fn run_session(args: SessionArgs, state_file: Option<PathBuf>) -> Res
             })?;
         // Sessions exist only in the daemon, so a daemon without
         // RUSTSCRAPLING_PUBLIC_ONLY cannot host this process's calls (D-042).
-        if crate::policy::public_only()
+        if rustscrapling_request::policy::public_only()
             && !client
                 .status()
                 .await

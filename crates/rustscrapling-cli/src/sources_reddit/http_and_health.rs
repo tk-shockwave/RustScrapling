@@ -89,7 +89,7 @@ pub(super) fn build_http_client(
         max_body_bytes,
         ..Default::default()
     };
-    crate::policy::guard_http(&mut options);
+    rustscrapling_request::policy::guard_http(&mut options);
     HttpClient::new(options).map_err(|e| {
         typed_error(
             "transport",

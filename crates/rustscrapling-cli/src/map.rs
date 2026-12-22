@@ -203,7 +203,7 @@ async fn run_async(args: MapArgs, target_url: Url) -> Result<(), String> {
         stealthy_headers: true,
         ..Default::default()
     };
-    crate::policy::guard_http(&mut http_options);
+    rustscrapling_request::policy::guard_http(&mut http_options);
     let client = HttpClient::new(http_options).map_err(|e| format!("http init: {e}"))?;
 
     let target_host = target_url

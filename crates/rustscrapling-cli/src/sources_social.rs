@@ -34,7 +34,6 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest, HttpResponse};
 use serde_json::{json, Map, Value};
 use url::Url;
 
-use crate::policy;
 use crate::sources_common::{
     classify_status_kind, decode_response_text, decode_xml_entities, decode_xml_entities_cow,
     decode_xml_entity_char, env_non_empty, extract_structured_page_post, extract_xml_attr_raw,
@@ -46,6 +45,7 @@ use crate::sources_common::{
 pub use crate::sources_common::{
     escape_untrusted_markers, sanitize_and_wrap_untrusted, strip_control_chars,
 };
+use rustscrapling_request::policy;
 
 const DEFAULT_BLUESKY_BASE: &str = "https://public.api.bsky.app";
 const DEFAULT_MASTODON_BASE: &str = "https://mastodon.social";

@@ -20,14 +20,12 @@ mod error_meta;
 mod extract;
 mod fetch_handler;
 mod install;
-mod limitbreak;
 mod logging;
 mod map;
 mod mcp_cmd;
 mod media_download;
 mod network;
 mod open_browser;
-mod output_controls;
 mod persona_cmd;
 mod policy;
 mod profile_inherit;
@@ -62,7 +60,7 @@ fn dispatch_auto(
     tier: AutoTier,
     batch: batch_explain::BatchArgs,
     explain: batch_explain::ExplainArgs,
-    options: network::RequestOptions,
+    options: rustscrapling_request::RequestOptions,
     no_input: bool,
 ) -> Result<(), String> {
     if method != AutoMethod::Get {

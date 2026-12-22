@@ -483,7 +483,7 @@ impl CdpBackend {
         let headed_idle_ms = idle_timeout_ms_for(&source, DEFAULT_HEADED_IDLE_TIMEOUT_SECS);
         Arc::new(Self {
             source,
-            public_only: crate::policy::public_only(),
+            public_only: rustscrapling_request::policy::public_only(),
             proxy: options.proxy,
             init_script: options.init_script,
             wait: options.wait,

@@ -994,3 +994,13 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
 - 互換影響: いつも断るサイトでは、休みに入る前に開く窓が 1 回から 2 回に増える。
 - 試験: `a_host_rests_after_two_refusals_with_no_page_served_between`、`a_site_that_refused_two_headed_windows_is_not_shown_another_one_right_away`。
 - 戻し方: `MAX_REFUSALS` を 1 にする。
+
+## D-072 CLI クレートから、要求の指定と出力、情報源の読み取りを別のクレートに分ける（2026-12-23、`refactor/request-crate`、`refactor/sources-crate`）
+
+- 問題: `rustscrapling-cli` は 94,229 行で、全クレートの 35.5% を占めていた。サイトごとの読み取り、検索エンジン、出力の書式、コマンドの処理が 1 つのクレートに同居し、別々の作業をする PR が同じ場所で衝突した。
+- 決定: 依存を次の一方向にする。`rustscrapling-request` ← `rustscrapling-sources` ← `rustscrapling-cli`。
+  - `rustscrapling-request`: コマンドの共通オプション（`RequestOptions`）、オプションから決まる方針、文書の出力。自分では通信しない。
+  - `rustscrapling-sources`: X・Reddit・SNS・公式サイト・メディアの読み取り、画像のダウンロード、組み込みの検索エンジン。
+  - MCP の実行器と daemon に関わる処理は CLI に残す。下の 2 つのクレートは、daemon と MCP に依存しない。
+- 互換影響: コマンドの名前、オプション、出力、終了コードは変えない。どのクレートも crates.io には公開していない。
+- 戻し方: それぞれの PR を revert する。
