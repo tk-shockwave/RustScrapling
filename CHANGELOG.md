@@ -25,6 +25,15 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 - With Lightpanda, a page whose text is ready no longer waits as long for slow images or scripts that hold back its `load` event.
 
 ### Fixed
+- A daemon browser still busy with a page an earlier fetch gave up on is
+  replaced before the next request. Obscura keeps loading
+  `https://www.rakuten.co.jp/` for about 30 s after the fetch fails, and the
+  next request on it timed out (#487, D-067).
+- `auto` no longer returns a thin HTTP page that needs JavaScript as a success
+  when the browser fails or the time runs out. It returns the browser's typed
+  error (for example `timeout`) instead. With no path left that sets it, the
+  `degraded` field is gone from the JSON output and from `FetchResponse`
+  (#487, D-067).
 - A thin page with a cross-site iframe (an ad, a video, a Turnstile widget) no
   longer holds the content wait for its full 18 s. Chrome reports the end of
   such a frame's request to the frame's own session, so the page's session

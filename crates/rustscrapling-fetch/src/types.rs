@@ -188,15 +188,6 @@ pub struct PerformedAction {
     pub target: String,
 }
 
-/// Recorded on a [`FetchResponse`] when an upper tier (such as the browser)
-/// timed out or failed and the fetcher carried over an earlier usable HTTP
-/// result (#124).
-#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
-pub struct DegradedInfo {
-    pub reason: String,
-    pub tier_tried: String,
-}
-
 /// Summary of acquisition attempts and rate-limit waits recorded on a fetch (#134).
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 pub struct AttemptMetadata {
@@ -255,10 +246,6 @@ pub struct FetchResponse {
     /// `"thin_content"`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
-    /// Present when an upper tier failed or timed out and an earlier usable
-    /// lower-tier response was carried over (#124).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub degraded: Option<DegradedInfo>,
     /// Attempt count and rate-limit wait metadata for this response (#134).
     #[serde(default)]
     pub attempt_metadata: AttemptMetadata,
@@ -309,7 +296,6 @@ impl FetchResponse {
             clearance: None,
             frames: Vec::new(),
             warnings: Vec::new(),
-            degraded: None,
             attempt_metadata: AttemptMetadata::default(),
             tier_attempts: Vec::new(),
             fingerprint: None,
@@ -358,11 +344,6 @@ impl FetchResponse {
 
     pub fn with_warnings(mut self, warnings: Vec<String>) -> Self {
         self.warnings = warnings;
-        self
-    }
-
-    pub fn with_degraded(mut self, degraded: Option<DegradedInfo>) -> Self {
-        self.degraded = degraded;
         self
     }
 
@@ -691,8 +672,8 @@ pub struct FetchOptions {
     /// [`auto_http_tier_budget`] (1/3 of overall, capped at 15 s) is used.
     pub http_tier_timeout: Option<Duration>,
     /// Optional per-attempt budget for browser tiers so `auto` can stop an
-    /// unresponsive browser before the caller's overall deadline and carry
-    /// over a usable HTTP result with `degraded` metadata (#124).
+    /// unresponsive browser before the caller's overall deadline and report
+    /// the timeout (#124, #487).
     pub browser_timeout: Option<Duration>,
     /// Overall deadline budget for a fetch (including `Retry-After` waits).
     /// Defaults to the HTTP client's configured `timeout` when `None`.
@@ -787,7 +768,6 @@ mod constructor_tests {
         assert!(base.clearance.is_none());
         assert!(base.frames.is_empty());
         assert!(base.warnings.is_empty());
-        assert!(base.degraded.is_none());
         assert_eq!(
             base.attempt_metadata.total,
             AttemptMetadata::default().total
