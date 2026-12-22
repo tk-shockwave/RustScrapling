@@ -1,12 +1,13 @@
 //! Where browser state files live and which filenames callers may address.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::BackendError;
 
 /// State is a credential-bearing file. MCP callers can address only a safe
 /// filename in a dedicated directory, never arbitrary host filesystem paths.
-pub(super) fn state_file_path(name: &str) -> Result<PathBuf, BackendError> {
+/// `dir` is the server's own directory; without one the environment decides.
+pub(super) fn state_file_path(dir: Option<&Path>, name: &str) -> Result<PathBuf, BackendError> {
     let stem = name.strip_suffix(".json").ok_or_else(|| {
         BackendError::new("invalid_state_path", "State filename must end in .json")
     })?;
@@ -21,10 +22,13 @@ pub(super) fn state_file_path(name: &str) -> Result<PathBuf, BackendError> {
             "Use a simple filename such as session.json (letters, digits, _ or -)",
         ));
     }
-    let root = std::env::var_os("RUSTSCRAPLING_STATE_DIR")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_state_dir);
+    let root = match dir {
+        Some(dir) => dir.to_path_buf(),
+        None => std::env::var_os("RUSTSCRAPLING_STATE_DIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(default_state_dir),
+    };
     if std::fs::symlink_metadata(&root).is_err() {
         std::fs::create_dir_all(&root)
             .map_err(|_| BackendError::new("state_io", "Cannot create browser state directory"))?;
