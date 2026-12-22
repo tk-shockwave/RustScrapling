@@ -202,20 +202,28 @@ pub(super) async fn fetch(
             .await
             .map_err(|_| HttpError::new(ErrorKind::Transport, "HTTP/3 request failed"))?;
         sent_at = Some(Instant::now());
-        if let Some(body) = body {
+        // A server may answer without reading the whole request and stop the
+        // sending side; the response still counts (RFC 9114, section 4.1). So a
+        // send failure is reported only when no response follows (#526).
+        let sent = async {
+            if let Some(body) = body {
+                stream
+                    .send_data(Bytes::copy_from_slice(body))
+                    .await
+                    .map_err(|_| "HTTP/3 request body failed")?;
+            }
             stream
-                .send_data(Bytes::copy_from_slice(body))
+                .finish()
                 .await
-                .map_err(|_| HttpError::new(ErrorKind::Transport, "HTTP/3 request body failed"))?;
+                .map_err(|_| "HTTP/3 request finish failed")
         }
-        stream
-            .finish()
-            .await
-            .map_err(|_| HttpError::new(ErrorKind::Transport, "HTTP/3 request finish failed"))?;
-        let response = stream
-            .recv_response()
-            .await
-            .map_err(|_| HttpError::new(ErrorKind::Transport, "HTTP/3 response failed"))?;
+        .await;
+        let response = stream.recv_response().await.map_err(|_| {
+            HttpError::new(
+                ErrorKind::Transport,
+                sent.err().unwrap_or("HTTP/3 response failed"),
+            )
+        })?;
         headers_at = Some(Instant::now());
         let status = response.status().as_u16();
         let mut response_headers = Vec::with_capacity(response.headers().len());
