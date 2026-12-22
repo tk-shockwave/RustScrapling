@@ -12,6 +12,9 @@ limit, an empty HOME and no display, so CPU time and peak memory are read from
 its cgroup. Sites change by the minute: compare binaries only inside one run,
 where they take turns, and never against numbers of another day.
 
+"Other cores" is what the rest of the machine used meanwhile. When it is high
+or differs between the binaries, the times and the CPU seconds do not compare.
+
 A fetch counts as ok when it returns 120 characters or more. Two pages are
 shorter by nature (nowsecure.nl, the Cloudflare challenge demo) and never count,
 so the best possible score is 18 of 20.
@@ -30,6 +33,13 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 OK_CHARS = 120
+
+
+def system_cpu():
+    """CPU seconds the whole machine has spent on anything but idling."""
+    fields = [int(x) for x in open("/proc/stat").readline().split()[1:9]]
+    idle, iowait = fields[3:5]
+    return (sum(fields) - idle - iowait) / os.sysconf("SC_CLK_TCK")
 
 
 class Daemon:
@@ -72,14 +82,15 @@ class Daemon:
         return self.stat("cpu.stat", "usage_usec") / 1e6
 
     def fetch(self, url):
-        cpu, start = self.cpu(), time.time()
+        cpu, machine, start = self.cpu(), system_cpu(), time.time()
         row = {"ok": False, "chars": 0}
         try:
             done = subprocess.run([self.binary, "auto", url, "--format", "json"], env=self.env,
                                   capture_output=True, text=True, timeout=90)
         except subprocess.TimeoutExpired:
             return row | {"ms": 90_000, "err": "bench_timeout"}
-        row |= {"ms": round((time.time() - start) * 1000), "cpu": round(self.cpu() - cpu, 2)}
+        cpu, machine, seconds = self.cpu() - cpu, system_cpu() - machine, time.time() - start
+        row |= {"ms": round(seconds * 1000), "cpu": round(cpu, 2), "other_cores": round((machine - cpu) / seconds, 1)}
         try:
             page = json.loads(done.stdout)
             text = page["content"]["text"]
@@ -146,12 +157,13 @@ def report(args):
         for r in fetches:
             cell[r["url"], r["bin"]].append(r)
         print(f"\n{path} (concurrency {fetches[0]['concurrency']})\n")
-        print("| binary | ok | median ms | sum s | CPU s | peak MiB | OOM kills |\n|---|---:|---:|---:|---:|---:|---:|")
+        print("| binary | ok | median ms | sum s | CPU s | peak MiB | OOM kills | other cores |\n|---|---:|---:|---:|---:|---:|---:|---:|")
         for name in names:
             mine = [r for r in fetches if r["bin"] == name]
             total = next((r["totals"] for r in rows if "totals" in r and r["bin"] == name), {})
             print(f"| {name} | {sum(r['ok'] for r in mine)}/{len(mine)} | {statistics.median(r['ms'] for r in mine):.0f} "
-                  f"| {sum(r['ms'] for r in mine) / 1000:.0f} | {total.get('cpu_s')} | {total.get('peak_mib')} | {total.get('oom_kill')} |")
+                  f"| {sum(r['ms'] for r in mine) / 1000:.0f} | {total.get('cpu_s')} | {total.get('peak_mib')} | {total.get('oom_kill')} "
+                  f"| {statistics.mean(r.get('other_cores', 0) for r in mine):.1f} |")
         print("\n| url | " + " | ".join(names) + " |\n|---|" + "---|" * len(names))
         for url in dict.fromkeys(r["url"] for r in fetches):
             shown = []
