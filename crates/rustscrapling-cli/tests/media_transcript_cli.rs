@@ -500,3 +500,66 @@ fn standalone_webvtt_url_extracts_cues_with_speakers() {
         "md={md}"
     );
 }
+
+/// Run `source media` on a video with ten caption tracks whose every caption
+/// request gets `status` and an empty body. Returns the requests for captions
+/// and the error printed.
+fn captions_never_served(status: u16) -> (usize, String) {
+    let tracks: Vec<Value> = (0..10)
+        .map(|n| {
+            serde_json::json!({
+                "baseUrl": format!("https://www.youtube.com/api/timedtext?v=abc123XYZ90&lang=l{n}"),
+                "name": {"simpleText": format!("Language {n}")},
+                "languageCode": format!("l{n}")
+            })
+        })
+        .collect();
+    let player = serde_json::json!({
+        "videoDetails": {"videoId": "abc123XYZ90", "title": "Ten languages"},
+        "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": tracks}}
+    });
+    let watch = format!(
+        "<html><body><script>var ytInitialPlayerResponse = {player};</script></body></html>"
+    );
+    let server = MockServer::start(move |path| {
+        if path.starts_with("/watch") {
+            let headers = vec![("Content-Type".into(), "text/html".into())];
+            (200, headers, watch.clone())
+        } else {
+            (status, vec![], String::new())
+        }
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_rustscrapling"))
+        .args([
+            "source",
+            "media",
+            "https://www.youtube.com/watch?v=abc123XYZ90",
+            "--youtube-base-url",
+            &server.base_url(),
+            "--direct",
+        ])
+        .output()
+        .expect("run rscr source media youtube");
+    assert!(!out.status.success());
+    let requests = server
+        .recorded_paths()
+        .iter()
+        .filter(|path| path.starts_with("/api/timedtext"))
+        .count();
+    let printed = [out.stdout, out.stderr].concat();
+    (requests, String::from_utf8_lossy(&printed).into_owned())
+}
+
+#[test]
+fn withheld_captions_are_given_up_after_two_empty_replies() {
+    let (requests, error) = captions_never_served(200);
+    assert_eq!(requests, 2);
+    assert!(error.contains("no extractable caption cues"), "{error}");
+}
+
+#[test]
+fn failing_captions_are_tried_on_three_tracks_only() {
+    let (requests, error) = captions_never_served(404);
+    assert_eq!(requests, 9, "three tracks in three formats");
+    assert!(error.contains("404"), "{error}");
+}
