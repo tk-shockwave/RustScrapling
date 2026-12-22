@@ -13,7 +13,8 @@ use super::parsers::*;
 use super::yahoo_realtime::*;
 use super::*;
 use crate::sources_common::{
-    global_mirror_breaker, now_unix_secs as now_epoch_secs, typed_error, SourceErrorKind,
+    atomic_write_bytes, global_mirror_breaker, now_unix_secs as now_epoch_secs, typed_error,
+    SourceErrorKind,
 };
 
 const HYDRATION_CONCURRENCY: usize = 10;
@@ -861,14 +862,8 @@ pub(crate) fn save_status_cache(path: &Path, mut cache: BTreeMap<String, (u64, X
         );
     }
     let payload = json!({ "version": 1, "entries": Value::Object(entries) });
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("json.tmp");
     if let Ok(bytes) = serde_json::to_vec(&payload) {
-        if std::fs::write(&tmp, bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+        let _ = atomic_write_bytes(path, &bytes);
     }
 }
 

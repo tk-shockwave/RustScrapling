@@ -12,6 +12,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -594,7 +595,11 @@ pub fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// Keeps the temp files of concurrent writes to one path apart (#522).
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 /// Atomically write `bytes` to `path` via a sibling `.tmp` file and `rename`.
+/// Concurrent writers of one path all succeed; the last rename wins.
 pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -602,10 +607,14 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
     }
     let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("cache");
-    let tmp_name = format!("{file_name}.{}.tmp", std::process::id());
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!("{file_name}.{}.{seq}.tmp", std::process::id());
     let tmp_path = path.with_file_name(tmp_name);
-    std::fs::write(&tmp_path, bytes)?;
-    std::fs::rename(&tmp_path, path)
+    std::fs::write(&tmp_path, bytes)
+        .and_then(|()| std::fs::rename(&tmp_path, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp_path);
+        })
 }
 
 /// Simple JSON TTL disk cache backed by atomic `.tmp` + `rename` writes.
@@ -2089,6 +2098,34 @@ impl<'a> JsonScanner<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #522: writers in one process shared a temp file, so one of them renamed
+    /// it away and the other failed with `ENOENT`.
+    #[test]
+    fn concurrent_atomic_writes_to_one_path_all_succeed() {
+        const WRITERS: usize = 16;
+        let dir =
+            std::env::temp_dir().join(format!("rustscrapling-atomic-write-{}", std::process::id()));
+        let path = dir.join("same.json");
+        let start = std::sync::Barrier::new(WRITERS);
+        for _ in 0..20 {
+            std::thread::scope(|scope| {
+                for writer in 0..WRITERS {
+                    let (path, start) = (&path, &start);
+                    scope.spawn(move || {
+                        let bytes = vec![b'a' + writer as u8; 64 * 1024];
+                        start.wait();
+                        atomic_write_bytes(path, &bytes).expect("every writer succeeds");
+                    });
+                }
+            });
+            let written = std::fs::read(&path).unwrap();
+            assert_eq!(written.len(), 64 * 1024);
+            assert!(written.iter().all(|b| *b == written[0]), "mixed contents");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp files");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn strip_control_chars_normalizes_crlf_and_removes_bidi_and_zero_width() {
