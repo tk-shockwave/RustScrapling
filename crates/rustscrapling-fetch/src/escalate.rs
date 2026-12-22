@@ -51,14 +51,6 @@ pub(crate) fn attach_warnings(response: &mut FetchResponse) {
     }
 }
 
-pub(crate) fn degraded_reason_for(error: &FetchError) -> String {
-    match error.kind {
-        FetchErrorKind::Timeout => "browser_timeout".into(),
-        FetchErrorKind::BrowserUnavailable => "browser_unavailable".into(),
-        _ => format!("browser_{}", error.kind.as_str()),
-    }
-}
-
 pub(crate) fn is_connection_refused(message: &str) -> bool {
     rustscrapling_http::is_connection_refused_message(&message.to_ascii_lowercase())
 }
@@ -370,7 +362,7 @@ pub(crate) fn visible_text_len_bounded(body: &[u8], stop_at: usize) -> Option<us
 /// Whether the response headers or body indicate an anti-bot challenge
 /// (Cloudflare challenge, Turnstile, Vercel Security Checkpoint, Akamai Edge,
 /// DataDome, PerimeterX, AWS WAF, Incapsula, ScrapingCourse Antibot, Anubis,
-/// or CAPTCHA/bot interstitial). Ordinary 200 pages, clean JSON APIs, direct
+/// Fastly Client Challenge, or CAPTCHA/bot interstitial). Ordinary 200 pages, clean JSON APIs, direct
 /// Markdown, and plain non-challenge 403/404 refusals return `false`.
 pub fn challenge_detected(headers: &[(String, String)], body: &[u8]) -> bool {
     if headers.iter().any(|(name, value)| {
@@ -409,7 +401,8 @@ pub fn challenge_detected(headers: &[(String, String)], body: &[u8]) -> bool {
 }
 
 /// Fast zero-allocation check for non-Cloudflare 200 OK bot-wall script and
-/// markup signatures (Anubis proof-of-work, ScrapingCourse Antibot) in the
+/// markup signatures (Anubis proof-of-work, ScrapingCourse Antibot, Fastly
+/// Client Challenge) in the
 /// first 32 KiB of `body` (without checking `is_rich_content_html`).
 pub(crate) fn has_bot_wall_script_markers(body: &[u8]) -> bool {
     let page = &body[..body.len().min(32 * 1024)];
@@ -425,6 +418,15 @@ pub(crate) fn has_bot_wall_script_markers(body: &[u8]) -> bool {
                 || crate::util::contains_ascii_ci(page, b"proof-of-work")
                 || crate::util::contains_ascii_ci(page, b"why am i seeing this")));
     if is_anubis {
+        return true;
+    }
+    // Fastly Client Challenge (PyPI and other Fastly Next-Gen WAF sites, #514):
+    // the page only loads `/_fs-ch-<id>/script.js`, which sets the
+    // `_fs_ch_*` cookie and reloads the real page.
+    if crate::util::contains_ascii_ci(page, b"/_fs-ch-")
+        && (crate::util::contains_ascii_ci(page, b"<title>client challenge")
+            || crate::util::contains_ascii_ci(page, b"a required part of this site couldn"))
+    {
         return true;
     }
     // ScrapingCourse Antibot challenge & generic JS antibot verification walls

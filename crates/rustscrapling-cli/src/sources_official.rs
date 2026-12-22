@@ -481,6 +481,13 @@ fn build_official_document(spec: OfficialDocSpec, query: Option<&str>) -> (Value
     };
 
     let char_count = text.chars().count();
+    let mut stats = rustscrapling_extract::ExtractionStats {
+        page_chars: char_count,
+        extracted_chars: char_count,
+        retained_ratio: 1.0,
+        ..Default::default()
+    };
+    stats.record_markdown(&text, &markdown);
     let page = ExtractedPage {
         metadata: metadata.clone(),
         html: String::new(),
@@ -488,15 +495,7 @@ fn build_official_document(spec: OfficialDocSpec, query: Option<&str>) -> (Value
         text: text.clone(),
         headings: headings.clone(),
         paragraphs: paragraphs.clone(),
-        stats: rustscrapling_extract::ExtractionStats {
-            page_chars: char_count,
-            extracted_chars: char_count,
-            retained_ratio: 1.0,
-            discarded_ratio: 0.0,
-            used_full_page_fallback: false,
-            removed_chrome_blocks: 0,
-            removed_chrome_reasons: Vec::new(),
-        },
+        stats,
         structured: None,
     };
 

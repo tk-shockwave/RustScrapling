@@ -409,6 +409,9 @@ pub struct RuntimeBackend {
     limitbreak: Option<Arc<LimitBreakRuntime>>,
     /// Server-wide opt-in for Chrome `--no-sandbox` (off by default; Issue #148).
     chrome_no_sandbox: bool,
+    /// Where `browser_save_state` / `browser_load_state` keep their files.
+    /// `None` reads `RUSTSCRAPLING_STATE_DIR`, then the per-user default.
+    state_dir: Option<PathBuf>,
 }
 impl RuntimeBackend {
     pub fn new() -> Self {
@@ -458,6 +461,15 @@ impl RuntimeBackend {
             policy,
             ..Self::default()
         }
+    }
+
+    /// Keep state files in `dir` instead of the process-wide
+    /// `RUSTSCRAPLING_STATE_DIR`, so concurrent servers (and tests) in one
+    /// process do not share a directory.
+    #[doc(hidden)]
+    pub fn with_state_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.state_dir = Some(dir.into());
+        self
     }
 
     /// Replace the server-side ceilings for exposed-mode calls. Tests shorten
@@ -2092,7 +2104,7 @@ impl RuntimeBackend {
         Ok(text("Actions completed.".into()))
     }
     async fn browser_save_state(&self, args: &Map<String, Value>) -> Outcome {
-        let path = state_file_path(required(args, "path")?)?;
+        let path = state_file_path(self.state_dir.as_deref(), required(args, "path")?)?;
         let session = self.session(required(args, "session_id")?).await?;
         let session = session.lock().await;
         let Engine::Browser {
@@ -2146,7 +2158,7 @@ impl RuntimeBackend {
         })))
     }
     async fn browser_load_state(&self, args: &Map<String, Value>) -> Outcome {
-        let path = state_file_path(required(args, "path")?)?;
+        let path = state_file_path(self.state_dir.as_deref(), required(args, "path")?)?;
         let session = self.session(required(args, "session_id")?).await?;
         let session = session.lock().await;
         let Engine::Browser {

@@ -38,7 +38,6 @@ const OPTIONAL_HTTP_RESPONSE_KEYS: &[&str] = &[
     "warnings",
     "frames",
     "source",
-    "degraded",
     "tier_attempts",
     "actions",
     "rate_limit_waits",

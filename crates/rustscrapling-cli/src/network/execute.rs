@@ -6,7 +6,7 @@ use rustscrapling_daemon::FetchTier as DaemonTier;
 use rustscrapling_extract::{extract, extract_pdf_page, is_pdf, ExtractOptions, PdfExtractOptions};
 use rustscrapling_fetch::{
     content_defect, effective_text_score, useful_text_threshold, ContentInput, DecodedContent,
-    DegradedInfo, FetchErrorKind, FetchOptions as FetchPolicy, FetchResponse, FetchTier, Fetcher,
+    FetchErrorKind, FetchOptions as FetchPolicy, FetchResponse, FetchTier, Fetcher,
     TierAttemptTrace,
 };
 use rustscrapling_http::{CoherentFingerprintProfile, HttpClient, HttpRequest, SessionHandoffJar};
@@ -2586,9 +2586,7 @@ fn execute_tier_inner(
                             None,
                         );
                     }
-                    let served_outcome = if resp.degraded.is_some() {
-                        OutcomeKind::ThinContent
-                    } else if (200..300).contains(&resp.status) && !resp.body.is_empty() {
+                    let served_outcome = if (200..300).contains(&resp.status) && !resp.body.is_empty() {
                         OutcomeKind::EffectiveSuccess
                     } else {
                         OutcomeKind::ThinContent
@@ -2624,18 +2622,10 @@ fn execute_tier_inner(
                             timestamp_secs: bandit_now_secs,
                         },
                     );
-                    if let Some(mut thin) = thin_http_fallback {
-                        thin.degraded = Some(DegradedInfo {
-                            reason: format!("browser_{}", err.kind.as_str()),
-                            tier_tried: "browser".into(),
-                        });
-                        if let Some(trace) = pre_browser_trace {
-                            thin.tier_attempts.push(trace);
-                        }
-                        return Ok((thin, None));
-                    }
-                    // Without a usable browser the HTTP tier's own verdict is
-                    // the answer, as it is when no browser is configured.
+                    // A JS shell the browser failed to render is not the page
+                    // (#487). Without a usable browser the HTTP tier's own
+                    // verdict is the answer, as it is when no browser is
+                    // configured.
                     let mut err = match defect_fallback {
                         Some(defect) if err.kind == FetchErrorKind::BrowserUnavailable => {
                             let mut defect = defect;
@@ -2650,19 +2640,7 @@ fn execute_tier_inner(
                     }
                     Err(map_fetch_err(err))
                 }
-                Err(_) => {
-                    if let Some(mut thin) = thin_http_fallback {
-                        thin.degraded = Some(DegradedInfo {
-                            reason: "browser_timeout".into(),
-                            tier_tried: "browser".into(),
-                        });
-                        if let Some(trace) = pre_browser_trace {
-                            thin.tier_attempts.push(trace);
-                        }
-                        return Ok((thin, None));
-                    }
-                    Err(over_budget(options))
-                }
+                Err(_) => Err(over_budget(options)),
             }
         })
         .map_err(|err| match &vault_auth {
@@ -2738,9 +2716,6 @@ fn execute_tier_inner(
     }
     if let Some(source) = response.source {
         document["source"] = serde_json::to_value(source).unwrap_or(Value::Null);
-    }
-    if let Some(degraded) = &response.degraded {
-        document["degraded"] = json!(degraded);
     }
     if !response.tier_attempts.is_empty() {
         document["tier_attempts"] = json!(response.tier_attempts);

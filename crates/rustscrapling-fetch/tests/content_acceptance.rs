@@ -415,27 +415,32 @@ async fn menus_and_footers_do_not_make_an_empty_app_page_look_rendered() {
 }
 
 /// A thin JavaScript page with a small amount of real body text (< 200 chars):
-/// HTTP returns a usable (non-empty) thin page, so `auto` tries the browser
-/// when available and falls back to the thin HTTP page when no browser works.
+/// `auto` asks the browser to render it. Without a browser the thin page is
+/// the answer; a browser that fails leaves a typed failure instead (#487).
 const THIN_JS_PAGE: &[u8] = b"<html><body><nav><a href=/>Quotes to Scrape</a></nav>\
 <main><p>Quotes to Scrape</p></main><script>render()</script></body></html>";
 
 #[tokio::test]
-async fn a_thin_http_page_survives_a_browser_that_cannot_start() {
+async fn a_thin_http_page_is_not_a_success_when_the_browser_cannot_start() {
     let fixture = HttpFixture::new(200, "text/html; charset=utf-8", THIN_JS_PAGE);
     let calls = Arc::new(AtomicUsize::new(0));
     let fetcher =
         Fetcher::new(client(), FetchOptions::default()).with_browser(Arc::new(FailingBrowser {
             calls: Arc::clone(&calls),
         }));
-    let response = fetcher
+    let error = fetcher
         .fetch(HttpRequest::get(&fixture.url), FetchTier::Auto)
         .await
-        .expect("the thin page is still better than an error");
+        .expect_err("the shell the browser never rendered is not the page");
     // Browser only: a headed window is not opened to improve a thin page.
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(response.tier, FetchTier::Http);
-    assert_eq!(response.body, THIN_JS_PAGE);
+    assert_eq!(error.kind, FetchErrorKind::Browser);
+    let trace: Vec<(&str, &str)> = error
+        .attempts
+        .iter()
+        .map(|a| (a.tier.as_str(), a.kind.as_str()))
+        .collect();
+    assert_eq!(trace[0], ("http", "thin"), "{trace:?}");
 }
 
 #[tokio::test]

@@ -871,3 +871,216 @@ async fn a_headed_window_is_reaped_before_the_headless_browser() {
     assert!(backend.headless[0].lock().await.client.is_some());
     backend.shutdown().await;
 }
+
+/// Navigating here wedges the mock browser: like Obscura on rakuten.co.jp,
+/// it never answers `Page.navigate` nor any command after it (#487).
+const WEDGING_URL: &str = "http://wedge.test/";
+
+/// A mock `obscura serve` CDP endpoint. Every launch connects anew, and a
+/// connection answers like a browser until it is sent to [`WEDGING_URL`].
+async fn mock_obscura_cdp_server() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let key = req
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.eq_ignore_ascii_case("sec-websocket-key")
+                            .then(|| v.trim().to_owned())
+                    })
+                    .unwrap_or_default();
+                let accept_input = format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+                let accept = base64_encode(&sha1_digest(accept_input.as_bytes()));
+                let resp = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+                );
+                if stream.write_all(resp.as_bytes()).await.is_err() {
+                    return;
+                }
+                let mut wedged = false;
+                let mut navigations = 0u32;
+                while let Some(text) = read_ws_text_frame(&mut stream).await {
+                    if wedged {
+                        continue;
+                    }
+                    let Ok(msg) = serde_json::from_str::<serde_json::Value>(&text) else {
+                        continue;
+                    };
+                    let id = msg.get("id").cloned().unwrap_or_default();
+                    let method = msg["method"].as_str().unwrap_or_default();
+                    let url = msg["params"]["url"].as_str().unwrap_or_default().to_owned();
+                    let loader = format!("loader-{navigations}");
+                    let result = match method {
+                        "Page.navigate" if url == WEDGING_URL => {
+                            wedged = true;
+                            continue;
+                        }
+                        "Page.navigate" => {
+                            navigations += 1;
+                            serde_json::json!({"frameId": "tab", "loaderId": loader})
+                        }
+                        "Target.createTarget" => serde_json::json!({"targetId": "tab"}),
+                        "Target.attachToTarget" => serde_json::json!({"sessionId": "session"}),
+                        // The rendered text length the content wait measures.
+                        "Runtime.evaluate" => {
+                            serde_json::json!({"result": {"type": "number", "value": 5000}})
+                        }
+                        "DOM.getDocument" => serde_json::json!({"root": {
+                            "nodeId": 1, "backendNodeId": 1, "nodeType": 9,
+                            "nodeName": "#document", "localName": "", "nodeValue": ""
+                        }}),
+                        "DOM.getOuterHTML" => serde_json::json!({"outerHTML": format!(
+                            "<html><body><main>{}</main></body></html>",
+                            "Rendered by the fresh browser. ".repeat(10)
+                        )}),
+                        _ => serde_json::json!({}),
+                    };
+                    let reply = serde_json::json!({"id": id, "result": result});
+                    write_ws_text_frame(&mut stream, &reply.to_string()).await;
+                    if method != "Page.navigate" {
+                        continue;
+                    }
+                    let event = |method: &str, params: serde_json::Value| {
+                        serde_json::json!({"method": method, "sessionId": "session", "params": params})
+                            .to_string()
+                    };
+                    let mut events = Vec::new();
+                    if url != "about:blank" {
+                        events.push(event(
+                            "Network.requestWillBeSent",
+                            serde_json::json!({"requestId": loader, "loaderId": loader,
+                                "type": "Document", "request": {"url": url, "method": "GET", "headers": {}}}),
+                        ));
+                        events.push(event(
+                            "Network.responseReceived",
+                            serde_json::json!({"requestId": loader, "loaderId": loader,
+                                "type": "Document", "response": {"url": url, "status": 200,
+                                    "mimeType": "text/html",
+                                    "headers": {"content-type": "text/html; charset=utf-8"}}}),
+                        ));
+                        events.push(event(
+                            "Network.loadingFinished",
+                            serde_json::json!({"requestId": loader, "encodedDataLength": 64}),
+                        ));
+                    }
+                    events.push(event(
+                        "Page.frameNavigated",
+                        serde_json::json!({"frame": {"id": "tab", "loaderId": loader, "url": url}}),
+                    ));
+                    for name in ["commit", "DOMContentLoaded", "load"] {
+                        events.push(event(
+                            "Page.lifecycleEvent",
+                            serde_json::json!({"frameId": "tab", "loaderId": loader, "name": name}),
+                        ));
+                    }
+                    events.push(event(
+                        "Page.loadEventFired",
+                        serde_json::json!({"timestamp": 0}),
+                    ));
+                    for event in events {
+                        write_ws_text_frame(&mut stream, &event).await;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A stand-in `obscura serve`: it writes the mock endpoint to the ready file
+/// it is given, appends a line to `launches`, and lives until it is killed.
+/// Written by a short-lived shell so this process never holds a writable
+/// descriptor on the script (`ETXTBSY` when a parallel test forks).
+#[cfg(unix)]
+fn stand_in_obscura(dir: &std::path::Path, port: u16, launches: &std::path::Path) -> PathBuf {
+    let script = dir.join("obscura");
+    let body = format!(
+        "#!/bin/sh\n\
+         echo launched >> '{launches}'\n\
+         while [ $# -gt 0 ]; do\n\
+           if [ \"$1\" = --ready-file ]; then printf '{{\"port\":{port}}}' > \"$2\"; fi\n\
+           shift\n\
+         done\n\
+         exec sleep 600\n",
+        launches = launches.display(),
+    );
+    let status = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "printf '%s' \"$2\" > \"$1\" && chmod 700 \"$1\"",
+            "--",
+        ])
+        .arg(&script)
+        .arg(&body)
+        .status()
+        .expect("write the stand-in obscura");
+    assert!(status.success());
+    script
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_still_busy_with_an_abandoned_page_is_replaced_before_the_next_request() {
+    let dir = std::env::temp_dir().join(format!(
+        "rustscrapling-wedged-obscura-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let launches = dir.join("launches");
+    let obscura = stand_in_obscura(&dir, mock_obscura_cdp_server().await, &launches);
+    let launch_count = || {
+        std::fs::read_to_string(&launches)
+            .map(|log| log.lines().count())
+            .unwrap_or(0)
+    };
+    let backend = CdpBackend::with_pool(
+        BrowserSource::Obscura(obscura),
+        None,
+        None,
+        PageWait::default(),
+        None,
+        false,
+        1,
+    );
+    let budget = std::time::Duration::from_secs(10);
+
+    // A browser that answers is reused.
+    for url in ["http://first.test/", "http://second.test/"] {
+        let page = backend
+            .fetch_with_timeout(url, false, budget)
+            .await
+            .unwrap_or_else(|err| panic!("{url}: {err:?}"));
+        assert_eq!(page.status, 200);
+    }
+    assert_eq!(launch_count(), 1);
+
+    // The fetch gives up on a page the browser never finishes loading.
+    backend
+        .fetch_with_timeout(WEDGING_URL, false, std::time::Duration::from_secs(1))
+        .await
+        .expect_err("a navigation that never answers must fail");
+
+    // The next request gets a fresh browser instead of waiting out the
+    // wedged one.
+    let started = std::time::Instant::now();
+    let page = backend
+        .fetch_with_timeout("http://next.test/", false, budget)
+        .await
+        .expect("the next request must not inherit the wedged browser");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert!(String::from_utf8_lossy(&page.body).contains("Rendered by the fresh browser."));
+    assert_eq!(launch_count(), 2);
+    backend.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

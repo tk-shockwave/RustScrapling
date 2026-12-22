@@ -9,7 +9,7 @@
 //!   RUSTSCRAPLING_OBSCURA_PATH=/path/obscura \
 //!     cargo test -p rustscrapling-mcp --test obscura_cdp_e2e
 use rustscrapling_browser::{BrowserClient, ObscuraOptions};
-use rustscrapling_mcp::RustScraplingMcp;
+use rustscrapling_mcp::{RuntimeBackend, RustScraplingMcp};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -73,9 +73,15 @@ async fn call(server: &RustScraplingMcp, tool: &str, args: Value) -> rmcp::model
 /// which attaches with `cdp_url` exactly as it would to an operator-managed
 /// Chrome. The launcher itself is the code path `--obscura-path` uses.
 async fn start_obscura(path: std::path::PathBuf) -> BrowserClient {
+    let started = std::time::Instant::now();
     BrowserClient::launch_obscura(ObscuraOptions::new(path))
         .await
-        .expect("Obscura must start and publish its ready file")
+        .unwrap_or_else(|error| {
+            panic!(
+                "Obscura must start and publish its ready file (waited {:?}): {error}",
+                started.elapsed()
+            )
+        })
 }
 
 fn skip(test: &str) {
@@ -193,15 +199,18 @@ async fn state_roundtrips_through_runtime_evaluate() {
         return skip("state_roundtrips_through_runtime_evaluate");
     };
     let port = serve().await;
+    // Keep the credential-bearing state file out of the user's home. The
+    // directory belongs to this server only: `RUSTSCRAPLING_STATE_DIR` is
+    // process-wide and the other tests here run at the same time.
     let state_dir = std::env::temp_dir().join(format!(
-        "rustscrapling-obscura-state-{}",
+        "rustscrapling-obscura-state-{}-roundtrip",
         std::process::id()
     ));
-    // Keep the credential-bearing state file out of the user's home.
-    std::env::set_var("RUSTSCRAPLING_STATE_DIR", &state_dir);
     let _ = std::fs::remove_dir_all(&state_dir);
     let browser = start_obscura(path).await;
-    let handler = RustScraplingMcp::default();
+    let handler = RustScraplingMcp::with_backend(std::sync::Arc::new(
+        RuntimeBackend::new().with_state_dir(&state_dir),
+    ));
     let opened = call(
         &handler,
         "browser_open",

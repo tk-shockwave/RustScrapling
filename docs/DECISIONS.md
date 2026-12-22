@@ -938,3 +938,22 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
 - 採らなかった案: タブを閉じて開き直す方法は、User-Agent などの設定をやり直すので次の取得が遅くなる。`Page.stopLoading` は、読み込みを止めるだけでタイマーを止めない。
 - 試験: `crates/rustscrapling-browser/tests/park_idle_page_chrome_e2e.rs`（実物の Chrome）、`a_headed_window_is_reaped_before_the_headless_browser`。
 - 戻し方: `get_on_default_page` から `DefaultPageLease` を外し、`DEFAULT_HEADED_IDLE_TIMEOUT_SECS` を60にする。
+
+## D-067 応答しなくなったブラウザを次の取得の前に作り直し、描画できなかった薄いページを成功にしない（2026-12-22、`t3/487-daemon-browser-recovery`）
+
+- 問題（issue #487）: daemon で `https://www.rakuten.co.jp/` を取った直後に `https://quotes.toscrape.com/js/` を取ると、ブラウザ段で本文が取れず、HTTP の 19 字のページを約 10 秒かけて成功として返していた。
+  - Obscura は、読み込みが終わるまで `Page.navigate` に返事をせず、その間はほかの命令にも答えない。楽天では返事まで約 31 秒かかり、その間 CPU をほぼ 1 コア使う。取得は約 9.3 秒で「CDP が応答しない」と判断して諦める（#85）が、プールは同じ Obscura を次の要求に貸していた。次の要求の命令は楽天の読み込みの後ろに並び、ブラウザ段が時間切れになった。
+  - ブラウザ段が失敗すると、梯子はスクリプト付きの薄い HTTP ページを `degraded` 付きの成功として返していた（#124）。描画が要ると判断したページを、描画できないまま返していたことになる。
+- 決定:
+  1. D-066 でタブを `about:blank` に移すとき、`Page.navigate` に 500 ミリ秒以内の返事がなければ、そのブラウザを応答しないものとして記録する。`CdpBackend::ensure_browser` は、タブの移動が終わるのを待ってから `BrowserClient::is_responsive` を確かめ、切断されたブラウザと同じように、応答しないブラウザを閉じて起動し直してから貸す。
+  2. HTTP 段がスクリプト付きの薄いページを返し、そのあとのブラウザ段が失敗したら、薄いページではなくブラウザ段の型付きの失敗を返す。失敗の `attempts` には `http:thin` を残す。時間切れで描画に進めなかったときと、ブラウザが 2xx 以外を返したときも同じにする。playbook の代わりの URL はこれまでどおり最後に試す。ブラウザ段が成功して HTTP より薄いページを返したときは、これまでどおり HTTP のページを返す。daemon を使わない CLI の `auto`（`network/execute.rs` の JS シェルの持ち越し）も同じ規則にする。
+- 採らなかった案:
+  - 貸すたびに `Browser.getVersion` などで生存を確かめる案。毎回の往復が増えるうえ、Obscura がどの命令をほかの命令の後ろに並べるかに頼る。タブの移動への返事を見れば、命令を増やさずに済む。
+  - 応答しないタブだけを閉じて開き直す案。Obscura では新しいタブへの命令も同じ列に並ぶので、効かない。
+- 試験: `a_browser_still_busy_with_an_abandoned_page_is_replaced_before_the_next_request`（偽の `obscura serve` と CDP の模型）、`issue_124_ladder.rs` の `unresponsive_browser_does_not_turn_the_thin_http_shell_into_a_success` と `a_hedged_browser_timeout_does_not_turn_the_thin_http_shell_into_a_success`、`content_acceptance.rs` の `a_thin_http_page_is_not_a_success_when_the_browser_cannot_start`。
+- 実測（2026-12-22、手元の daemon、Obscura 0.2.7、LimitBreak の speed）:
+  - 修正前は、楽天のあとの quotes/js が `tier: http`、19 字、約 10 秒だった。
+  - 修正後は 3 回とも、楽天が `empty`（約 9.4〜9.9 秒）で、続く quotes/js が `tier: browser`、1198 字、約 3.2 秒だった。応答しない Obscura は約 0.6 秒後に新しいものへ置き換わった。
+  - 起動できない Obscura を指定したとき、修正前は終了コード 0 で 19 字のページを返し、修正後は終了コード 1 で `unavailable` を返した。
+- 互換影響: Chrome が `about:blank` への移動に 500 ミリ秒以内に返事をしないときも、次の取得の前に起動し直す。ブラウザ段が失敗した JS のページは、薄いページの代わりに `timeout` などの失敗になる。`degraded` を付ける経路がなくなったので、`DegradedInfo`、`FetchResponse::degraded`、JSON 出力の `degraded` 欄も消した。
+- 戻し方: `ensure_browser` の `is_responsive` を `is_disconnected` に戻す。`fetcher_auto.rs`・`hedge.rs`・`network/execute.rs` の薄いページの持ち越しと、`DegradedInfo` を戻す。

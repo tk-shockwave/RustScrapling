@@ -1,6 +1,7 @@
 //! Deterministic localhost tests for Issue #124 / PR #151:
-//! - Unresponsive browser tier times out within budget and carries over the
-//!   usable HTTP result with `degraded: {"reason": "browser_timeout", "tier_tried": "browser"}`.
+//! - Unresponsive browser tier times out within budget. The thin HTTP shell it
+//!   was asked to render is not carried over as a success (#487): the fetch
+//!   fails with the browser's timeout.
 //! - DNS failure, connection refused, and TLS certificate verification failures
 //!   return the HTTP error immediately without starting the browser (`browser_calls == 0`).
 //! - TLS handshake failures (TLS alert, handshake EOF/reset) escalate to the
@@ -13,8 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustscrapling_fetch::{
-    BrowserBackend, BrowserFuture, DegradedInfo, FetchErrorKind, FetchOptions, FetchResponse,
-    FetchTier, Fetcher,
+    BrowserBackend, BrowserFuture, FetchErrorKind, FetchOptions, FetchResponse, FetchTier, Fetcher,
 };
 use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -45,13 +45,14 @@ impl BrowserBackend for HangingBrowser {
     }
 }
 
-#[tokio::test]
-async fn unresponsive_browser_carries_over_http_result_with_degraded_metadata() {
+/// A thin page that runs scripts, served to every request: the shell the
+/// browser tier is asked to render.
+fn serve_thin_script_shell() -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
     let thin_body = b"<html><body><main><p>Short HTTP content</p></main><script>hydrate()</script></body></html>";
     std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
+        for mut stream in listener.incoming().flatten() {
             let mut buf = [0u8; 2048];
             let _ = stream.read(&mut buf);
             let resp = format!(
@@ -62,21 +63,44 @@ async fn unresponsive_browser_carries_over_http_result_with_degraded_metadata() 
             let _ = stream.write_all(thin_body);
         }
     });
+    addr
+}
 
-    let calls = Arc::new(AtomicUsize::new(0));
+fn hanging_browser_fetcher(calls: &Arc<AtomicUsize>) -> Fetcher {
     let options = FetchOptions {
         browser_timeout: Some(Duration::from_millis(200)),
         ..FetchOptions::default()
     };
-    let fetcher = Fetcher::new(http_client(), options).with_browser(Arc::new(HangingBrowser {
-        calls: Arc::clone(&calls),
-    }));
+    Fetcher::new(http_client(), options).with_browser(Arc::new(HangingBrowser {
+        calls: Arc::clone(calls),
+    }))
+}
+
+fn assert_browser_timeout(err: &rustscrapling_fetch::FetchError) {
+    assert_eq!(err.kind, FetchErrorKind::Timeout, "{err:?}");
+    let trace: Vec<(&str, &str)> = err
+        .attempts
+        .iter()
+        .map(|a| (a.tier.as_str(), a.kind.as_str()))
+        .collect();
+    assert!(
+        trace.contains(&("http", "thin"))
+            && trace.contains(&("browser", FetchErrorKind::Timeout.as_str())),
+        "the error must show the thin HTTP page and the browser timeout: {trace:?}"
+    );
+}
+
+#[tokio::test]
+async fn unresponsive_browser_does_not_turn_the_thin_http_shell_into_a_success() {
+    let addr = serve_thin_script_shell();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let fetcher = hanging_browser_fetcher(&calls);
 
     let started = Instant::now();
-    let resp = fetcher
+    let err = fetcher
         .fetch(HttpRequest::get(format!("http://{addr}/")), FetchTier::Auto)
         .await
-        .expect("usable HTTP result must be carried over when browser times out");
+        .expect_err("a thin script page the browser never rendered is not the page");
     let elapsed = started.elapsed();
 
     assert!(
@@ -84,15 +108,28 @@ async fn unresponsive_browser_carries_over_http_result_with_degraded_metadata() 
         "browser timeout did not bound wait: {elapsed:?}"
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(resp.tier, FetchTier::Http);
-    assert_eq!(resp.body, thin_body);
-    assert_eq!(
-        resp.degraded,
-        Some(DegradedInfo {
-            reason: "browser_timeout".into(),
-            tier_tried: "browser".into(),
-        })
-    );
+    assert_browser_timeout(&err);
+}
+
+/// The same rule holds when the browser is raced against HTTP (#93), as the
+/// daemon does when it re-probes a learned route.
+#[tokio::test]
+async fn a_hedged_browser_timeout_does_not_turn_the_thin_http_shell_into_a_success() {
+    let addr = serve_thin_script_shell();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let fetcher = hanging_browser_fetcher(&calls);
+
+    let err = fetcher
+        .fetch_from_hedged(
+            HttpRequest::get(format!("http://{addr}/")),
+            FetchTier::Http,
+            true,
+        )
+        .await
+        .expect_err("a thin script page the browser never rendered is not the page");
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_browser_timeout(&err);
 }
 
 #[tokio::test]

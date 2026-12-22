@@ -702,14 +702,15 @@ impl CdpBackend {
         mut guard: tokio::sync::MutexGuard<'a, BrowserSlot>,
         headed: bool,
     ) -> Result<tokio::sync::MutexGuard<'a, BrowserSlot>, FetchError> {
-        // A browser that died (crash, OOM kill) stays dead: without this a
-        // long-lived daemon failed every later browser request until restart.
-        // The dead client is shut down first so its throwaway profile goes.
-        if guard
-            .client
-            .as_ref()
-            .is_some_and(BrowserClient::is_disconnected)
-        {
+        // A browser that died (crash, OOM kill) stays dead, and one still busy
+        // with a page an earlier fetch gave up on answers nothing in time
+        // (#487): without this a long-lived daemon failed every later browser
+        // request. The client is shut down first so its throwaway profile goes.
+        let unusable = match guard.client.as_ref() {
+            Some(client) => !client.is_responsive().await,
+            None => false,
+        };
+        if unusable {
             if let Some(dead) = guard.client.take() {
                 let _ = dead.shutdown().await;
             }

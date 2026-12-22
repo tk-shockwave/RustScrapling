@@ -621,9 +621,7 @@ impl Fetcher {
                 HedgeResult::Finished(Box::new(Ok(response)))
             }
             TierOutcome::DefinitiveNon2xx(response) => {
-                HedgeResult::Finished(Box::new(Ok(best_thin
-                    .take()
-                    .map_or(response, |(_, thin, ..)| thin))))
+                HedgeResult::Finished(Box::new(Ok(response)))
             }
             TierOutcome::ThinBrowser {
                 visible,
@@ -662,23 +660,9 @@ impl Fetcher {
                 if error.kind == FetchErrorKind::ThinContent {
                     self.record_outcome(&request.url, FetchTier::Browser, false, ms)
                         .await;
-                    error.attempts = attempts.clone();
-                    return HedgeResult::Finished(Box::new(Err(error)));
                 }
                 error.attempts = attempts.clone();
-                HedgeResult::Finished(Box::new(
-                    best_thin
-                        .take()
-                        .map(|(_, mut thin, ..)| {
-                            thin.degraded = Some(crate::DegradedInfo {
-                                reason: crate::degraded_reason_for(&error),
-                                tier_tried: "browser".into(),
-                            });
-                            thin.tier_attempts = tier_attempts.clone();
-                            thin
-                        })
-                        .ok_or(error),
-                ))
+                HedgeResult::Finished(Box::new(Err(error)))
             }
             TierOutcome::Escalatable { error, ms } => {
                 push_attempt(
