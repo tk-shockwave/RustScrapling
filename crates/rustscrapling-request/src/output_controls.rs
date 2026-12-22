@@ -25,7 +25,7 @@ use rustscrapling_extract::tables::{
 };
 use serde_json::{json, Value};
 
-use crate::network::OutputFormat;
+use crate::OutputFormat;
 
 const RAW_START_PREFIX: &str = "<<<RUSTSCRAPLING_UNTRUSTED_CONTENT";
 const RAW_END_PREFIX: &str = "<<<END_RUSTSCRAPLING_UNTRUSTED_CONTENT";
@@ -98,7 +98,7 @@ impl OutputControlArgs {
     }
 
     /// Validate flag combinations and syntax before executing network or file I/O.
-    pub(crate) fn check_options(&self, format: OutputFormat) -> Result<(), String> {
+    pub fn check_options(&self, format: OutputFormat) -> Result<(), String> {
         if self.outline && self.section.is_some() {
             return Err(typed_error(
                 "invalid_arguments",
@@ -664,7 +664,7 @@ pub fn apply(
             OutputFormat::Json | OutputFormat::Ndjson => {}
             OutputFormat::Md | OutputFormat::Text => {
                 let rendered = render_outline_bullets(&sections);
-                let with_archive = match crate::network::archive_header_line(document) {
+                let with_archive = match crate::options::archive_header_line(document) {
                     Some(header) if !rendered.is_empty() => format!("{header}\n\n{rendered}"),
                     Some(header) => header,
                     None => rendered,

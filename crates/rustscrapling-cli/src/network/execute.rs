@@ -19,12 +19,12 @@ use crate::domain_ledger::{
 };
 
 use super::daemon_bridge::request_via_daemon;
-use super::format::{
+use super::media_fastpath::{fetch_youtube_media_fast_path, upgrade_media_http_response};
+use rustscrapling_request::format::{
     emit_output, inject_extracted_charts, inject_extracted_tables, inject_page_links,
     response_document, shrink_contents, validate_and_extract,
 };
-use super::media_fastpath::{fetch_youtube_media_fast_path, upgrade_media_http_response};
-use super::options::{
+use rustscrapling_request::options::{
     attach_archive_metadata, attach_mirror_metadata, attach_native_markdown_metadata,
     auto_cli_http_tier_budget, browser_init_script, browser_lane_fingerprint_with_persona,
     compose_browser_init_script, error, failure, fetch_error, fetch_error_with_proxy_context,
@@ -33,7 +33,7 @@ use super::options::{
     resolve_mirror_router, resolve_persona, should_negotiate_markdown,
     transport_options_with_persona,
 };
-use super::{OutputFormat, RequestOptions};
+use rustscrapling_request::{OutputFormat, RequestOptions};
 
 pub fn run_request(method: &str, target: &str, options: &RequestOptions) -> Result<(), String> {
     run_request_with_markdown_preference(method, target, options, false)
@@ -82,7 +82,7 @@ pub(crate) fn fetch_request_document_with_rate_limiter(
         inject_extracted_charts(&mut document, &body, Some(&decoded.source))?;
     }
     if options.output_controls.is_active() || options.query.is_some() {
-        let _ = crate::output_controls::apply(
+        let _ = rustscrapling_request::output_controls::apply(
             &mut document,
             &options.output_controls,
             OutputFormat::Json,
@@ -454,8 +454,11 @@ fn execute_request_inner(
     if !warnings.is_empty() {
         document["warnings"] = json!(warnings);
     }
-    document["limitbreak"] =
-        crate::limitbreak::receipt_json(lb.as_deref(), &response.final_url, &decoded.source)?;
+    document["limitbreak"] = rustscrapling_request::limitbreak::receipt_json(
+        lb.as_deref(),
+        &response.final_url,
+        &decoded.source,
+    )?;
     document["stages_ms"] = json!({
         "fetch_ms": fetch_ms,
         "extract_ms": extract_ms,
@@ -506,7 +509,7 @@ pub(crate) fn fetch_tier_document_with_rate_limiter(
         inject_extracted_charts(&mut document, &body, Some(&decoded.source))?;
     }
     if options.output_controls.is_active() || options.query.is_some() {
-        let _ = crate::output_controls::apply(
+        let _ = rustscrapling_request::output_controls::apply(
             &mut document,
             &options.output_controls,
             OutputFormat::Json,
@@ -2721,8 +2724,11 @@ fn execute_tier_inner(
         document["tier_attempts"] = json!(response.tier_attempts);
     }
     document["fingerprint"] = json!(fp_meta);
-    document["limitbreak"] =
-        crate::limitbreak::receipt_json(lb.as_deref(), &proxy.final_url, &decoded.source)?;
+    document["limitbreak"] = rustscrapling_request::limitbreak::receipt_json(
+        lb.as_deref(),
+        &proxy.final_url,
+        &decoded.source,
+    )?;
     if options.chrome_no_sandbox || rustscrapling_browser::chrome_no_sandbox_from_env() {
         let sandbox_warn = rustscrapling_browser::CHROME_SANDBOX_DISABLED_WARNING.to_owned();
         if !warnings.contains(&sandbox_warn) {
@@ -2857,7 +2863,7 @@ pub fn run_markdown(target: &str, options: &RequestOptions) -> Result<(), String
         "status": null,
         "tier": "local",
         "protocol": null,
-        "limitbreak": crate::limitbreak::status_json(lb.as_deref()),
+        "limitbreak": rustscrapling_request::limitbreak::status_json(lb.as_deref()),
         "metadata": parsed.metadata,
         "extraction": parsed.stats,
         "headings": parsed.headings,

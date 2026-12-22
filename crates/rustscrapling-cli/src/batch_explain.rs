@@ -68,8 +68,10 @@ fn write_batch_err_ndjson_line(
     Ok(())
 }
 
-use crate::network::{self, OutputFormat, RequestOptions};
-use crate::{daemon, policy};
+use crate::daemon;
+use crate::network;
+use rustscrapling_request::policy;
+use rustscrapling_request::{OutputFormat, RequestOptions};
 
 /// Default worker concurrency in batch mode.
 pub const DEFAULT_BATCH_CONCURRENCY: usize = 4;
@@ -237,7 +239,10 @@ fn compact_batch_result(
                 .map(|val| {
                     if let (Some(limit), Some(s)) = (max_chars, val.as_str()) {
                         if limit > 0 {
-                            let res = crate::output_controls::smart_truncate_markdown(s, limit);
+                            let res =
+                                rustscrapling_request::output_controls::smart_truncate_markdown(
+                                    s, limit,
+                                );
                             if res.truncated {
                                 truncated = true;
                                 return Value::String(res.text);
@@ -927,7 +932,7 @@ fn run_batch(
     no_input: bool,
 ) -> Result<(), String> {
     if mode == BatchMode::Get {
-        network::refuse_browser_only_options(options)?;
+        rustscrapling_request::options::refuse_browser_only_options(options)?;
     }
     if options.timeout == 0 {
         return Err(typed_error(
@@ -1492,7 +1497,7 @@ impl ExplainSharedContext {
         };
         let daemon_compat = network::daemon_compatible(options);
         let incompatible_reasons = daemon_incompatible_reasons(options);
-        let limitbreak_status = crate::limitbreak::status_json(lb);
+        let limitbreak_status = rustscrapling_request::limitbreak::status_json(lb);
 
         Self {
             state_file,
@@ -1715,7 +1720,7 @@ fn run_explain_single(
     options: &RequestOptions,
 ) -> Result<(), String> {
     if command.is_http_only() {
-        network::refuse_browser_only_options(options)?;
+        rustscrapling_request::options::refuse_browser_only_options(options)?;
     }
     if options.timeout == 0 {
         return Err(typed_error(
@@ -1763,7 +1768,7 @@ fn run_explain_batch(
     no_input: bool,
 ) -> Result<(), String> {
     if command.is_http_only() {
-        network::refuse_browser_only_options(options)?;
+        rustscrapling_request::options::refuse_browser_only_options(options)?;
     }
     if options.timeout == 0 {
         return Err(typed_error(

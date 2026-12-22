@@ -30,12 +30,12 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest, HttpResponse};
 use serde_json::{json, Value};
 use url::Url;
 
-use crate::network::OutputFormat;
-use crate::output_controls::OutputControlArgs;
 use crate::sources_common::{
     build_passthrough_request_options, classify_status_kind, decode_response_text, env_non_empty,
     response_header, typed_error, PassthroughRequestOpts, SourceErrorKind,
 };
+use rustscrapling_request::output_controls::OutputControlArgs;
+use rustscrapling_request::OutputFormat;
 
 pub const YOUTUBE_BASE_URL_ENV: &str = "RUSTSCRAPLING_YOUTUBE_BASE_URL";
 
@@ -1166,7 +1166,7 @@ pub fn run(args: MediaArgs) -> Result<(), String> {
         timeout: Duration::from_secs(args.timeout),
         ..Default::default()
     };
-    crate::policy::guard_http(&mut http_opts);
+    rustscrapling_request::policy::guard_http(&mut http_opts);
 
     let client = HttpClient::new(http_opts).map_err(|err| {
         typed_error(
@@ -1258,7 +1258,7 @@ pub fn run(args: MediaArgs) -> Result<(), String> {
         output_controls: args.output_controls,
     });
 
-    crate::network::emit_output(document, &req_opts, Some(&page), None)
+    rustscrapling_request::emit_output(document, &req_opts, Some(&page), None)
 }
 
 #[cfg(test)]

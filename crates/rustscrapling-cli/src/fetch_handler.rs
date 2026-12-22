@@ -16,7 +16,7 @@ use rustscrapling_fetch::{
 };
 use serde_json::{json, Map, Value};
 
-use crate::network::RequestOptions;
+use rustscrapling_request::RequestOptions;
 
 /// Execute `normal_fetch` with `fetch_handler` interception according to any
 /// matching user-installed plugin's `when` policy (`always`, `prefer`,

@@ -26,12 +26,12 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest};
 use serde_json::{json, Value};
 use url::Url;
 
-use crate::network::OutputFormat;
-use crate::output_controls::OutputControlArgs;
 use crate::sources_common::{
     build_passthrough_request_options, classify_status_kind, decode_response_text,
     resolve_base_url, typed_error as official_error, PassthroughRequestOpts, SourceErrorKind,
 };
+use rustscrapling_request::output_controls::OutputControlArgs;
+use rustscrapling_request::OutputFormat;
 
 pub const EDGAR_BASE_URL_ENV: &str = "RUSTSCRAPLING_EDGAR_BASE_URL";
 pub const EDGAR_WWW_BASE_URL_ENV: &str = "RUSTSCRAPLING_EDGAR_WWW_BASE_URL";
@@ -2298,7 +2298,7 @@ pub fn run(args: OfficialArgs) -> Result<(), String> {
         timeout: Duration::from_secs(args.common.timeout),
         ..Default::default()
     };
-    crate::policy::guard_http(&mut http_opts);
+    rustscrapling_request::policy::guard_http(&mut http_opts);
 
     let client = HttpClient::new(http_opts).map_err(|err| {
         official_error(
@@ -2353,7 +2353,7 @@ pub fn run(args: OfficialArgs) -> Result<(), String> {
         output_controls,
     });
 
-    crate::network::emit_output(document, &req_opts, Some(&page), None)
+    rustscrapling_request::emit_output(document, &req_opts, Some(&page), None)
 }
 
 #[cfg(test)]

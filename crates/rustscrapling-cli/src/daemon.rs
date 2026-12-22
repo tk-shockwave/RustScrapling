@@ -3,8 +3,8 @@
 
 use crate::browser_adapter::BrowserLane;
 use clap::{Args, Subcommand};
-use rustscrapling_daemon::{DaemonClient, DaemonConfig, DaemonError, DaemonServer};
-use rustscrapling_fetch::{FetchOptions, Fetcher};
+use rustscrapling_daemon::{DaemonClient, DaemonConfig, DaemonError, DaemonServer, LimitBreakInfo};
+use rustscrapling_fetch::{FetchOptions, Fetcher, LimitBreakRuntime};
 use rustscrapling_http::{HttpClient, HttpOptions};
 use serde_json::json;
 use std::path::PathBuf;
@@ -30,7 +30,7 @@ enum Action {
         #[arg(long)]
         direct: bool,
         #[command(flatten)]
-        limitbreak: crate::limitbreak::LimitBreakArgs,
+        limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
     },
     /// Stop a running daemon using its authenticated local IPC.
     Stop,
@@ -42,7 +42,7 @@ enum Action {
         #[arg(long)]
         direct: bool,
         #[command(flatten)]
-        limitbreak: crate::limitbreak::LimitBreakArgs,
+        limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
     },
     /// Open, reuse, or persist named browser/HTTP sessions hosted by the daemon.
     Session(crate::sessions::SessionArgs),
@@ -58,7 +58,7 @@ enum Action {
 fn config(path: Option<PathBuf>) -> DaemonConfig {
     DaemonConfig {
         state_file: path.unwrap_or_else(state_file),
-        public_only: crate::policy::public_only(),
+        public_only: rustscrapling_request::policy::public_only(),
         ..DaemonConfig::default()
     }
 }
@@ -75,7 +75,7 @@ pub(crate) fn state_file() -> PathBuf {
 /// or when policy/LimitBreak settings differ; authentication and state-file
 /// errors propagate so tampered credentials never silently fall back.
 pub(crate) async fn discover_compatible_client(
-    limitbreak: Option<&rustscrapling_fetch::LimitBreakRuntime>,
+    limitbreak: Option<&LimitBreakRuntime>,
 ) -> Result<Option<DaemonClient>, String> {
     let state = state_file();
     let Some((client, status)) = DaemonClient::discover_with_status(&state)
@@ -86,12 +86,12 @@ pub(crate) async fn discover_compatible_client(
     };
     // A daemon started without RUSTSCRAPLING_PUBLIC_ONLY would fetch what
     // this process must refuse; the request is fetched directly instead (D-042).
-    if crate::policy::public_only() && !status.public_only {
+    if rustscrapling_request::policy::public_only() && !status.public_only {
         return Ok(None);
     }
     // Never silently mix a LimitBreak-enabled daemon with a disabled CLI call,
     // or serve a different LimitBreak profile than the caller requested (D-060).
-    let expected_lb = crate::limitbreak::daemon_info(limitbreak);
+    let expected_lb = limitbreak_info(limitbreak);
     if status.limitbreak != expected_lb {
         return Ok(None);
     }
@@ -183,7 +183,7 @@ fn not_running() -> String {
 async fn start(
     cfg: DaemonConfig,
     direct: bool,
-    limitbreak: crate::limitbreak::LimitBreakArgs,
+    limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 ) -> Result<(), String> {
     // Validate LimitBreak flags/env before spawning the background daemon so a
     // bad --profile fails immediately with a typed error.
@@ -342,11 +342,11 @@ fn resolve_adapter_store_if_present(
 async fn serve(
     mut cfg: DaemonConfig,
     direct: bool,
-    limitbreak: crate::limitbreak::LimitBreakArgs,
+    limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 ) -> Result<(), String> {
     let lb = limitbreak.resolve()?;
     if let Some(runtime) = &lb {
-        cfg.limitbreak = crate::limitbreak::daemon_info(Some(runtime));
+        cfg.limitbreak = limitbreak_info(Some(runtime));
         if let Some(delay_ms) = runtime.profile_spec().delay_ms {
             cfg.site_interval = Duration::from_millis(delay_ms);
         }
@@ -355,7 +355,7 @@ async fn serve(
         direct,
         ..HttpOptions::default()
     };
-    crate::policy::guard_http(&mut options);
+    rustscrapling_request::policy::guard_http(&mut options);
     let http = HttpClient::new(options).map_err(|e| json!({"schema_version":1,"error":{"kind":e.kind.as_str(),"message":"Could not initialize daemon HTTP client","hint":"Check proxy and TLS configuration"}}).to_string())?;
     let mut fetcher = Fetcher::new(http, FetchOptions::default());
     if let Some(store) =
@@ -436,6 +436,16 @@ impl rustscrapling_daemon::ToolHost for McpToolHost {
             serde_json::to_value(result)
                 .map_err(|error| DaemonError::new("internal", error.to_string()))
         })
+    }
+}
+
+pub(crate) fn limitbreak_info(runtime: Option<&LimitBreakRuntime>) -> LimitBreakInfo {
+    match runtime {
+        Some(lb) => LimitBreakInfo {
+            enabled: lb.limitbreak_enabled(),
+            profile: lb.profile().map(|p| p.as_str().to_owned()),
+        },
+        None => LimitBreakInfo::default(),
     }
 }
 

@@ -13,7 +13,7 @@ use super::{OutputFormat, RequestOptions};
 /// Single shared content-defect and extraction gate used by all acquisition
 /// commands (`get`, `fetch`, `auto`, `scrape`) BEFORE formatting output, so
 /// exit codes and error kinds never diverge by `--format`.
-pub(crate) fn validate_and_extract(
+pub fn validate_and_extract(
     input: ContentInput<'_>,
     query: Option<&str>,
 ) -> Result<DecodedContent, String> {
@@ -22,7 +22,7 @@ pub(crate) fn validate_and_extract(
 
 /// Shared content-defect gate for `extract`, applied BEFORE writing the output
 /// file regardless of extension (`.html`, `.md`, `.txt`).
-pub(crate) fn validate_extracted_content(
+pub fn validate_extracted_content(
     method: &str,
     status: u16,
     text: &str,
@@ -58,7 +58,7 @@ pub(crate) fn validate_extracted_content(
     Ok(())
 }
 
-pub(super) fn response_document(
+pub fn response_document(
     response: &rustscrapling_http::HttpResponse,
     decoded: &str,
     extracted: Option<&ExtractedPage>,
@@ -112,7 +112,7 @@ pub(super) fn response_document(
     })
 }
 
-pub(super) fn try_format_search_json_as_markdown(raw: &str) -> Option<String> {
+pub fn try_format_search_json_as_markdown(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if !trimmed.starts_with('{') || !trimmed.contains("\"results\"") {
         return None;
@@ -181,7 +181,7 @@ pub(super) fn try_format_search_json_as_markdown(raw: &str) -> Option<String> {
     Some(out.trim_end().to_owned())
 }
 
-pub(super) fn format_document(document: &Value, format: OutputFormat) -> Result<String, String> {
+pub fn format_document(document: &Value, format: OutputFormat) -> Result<String, String> {
     let formatted = match format {
         OutputFormat::Json | OutputFormat::Ndjson => document.to_string(),
         OutputFormat::Md => {
@@ -237,7 +237,7 @@ pub(super) fn format_document(document: &Value, format: OutputFormat) -> Result<
 /// Extract deduplicated absolute `http(s)://` links from the full fetched HTML
 /// (including `<nav>` sidebars / TOCs stripped by main-content extraction) when
 /// a caller explicitly asks for `--fields links`.
-pub(super) fn inject_page_links(document: &mut Value, raw_body: &[u8]) {
+pub fn inject_page_links(document: &mut Value, raw_body: &[u8]) {
     let base_url = document
         .get("url")
         .and_then(Value::as_str)
@@ -352,7 +352,7 @@ pub(super) fn inject_page_links(document: &mut Value, raw_body: &[u8]) {
     document["links"] = json!(primary);
 }
 
-pub(super) fn inject_extracted_tables(
+pub fn inject_extracted_tables(
     document: &mut Value,
     raw_body: &[u8],
     content_type: Option<&str>,
@@ -379,7 +379,7 @@ pub(super) fn inject_extracted_tables(
     Ok(())
 }
 
-pub(super) fn inject_extracted_charts(
+pub fn inject_extracted_charts(
     document: &mut Value,
     raw_body: &[u8],
     decoded_html: Option<&str>,
@@ -406,7 +406,7 @@ pub(super) fn inject_extracted_charts(
     Ok(())
 }
 
-pub(crate) fn emit_output(
+pub fn emit_output(
     mut document: Value,
     options: &RequestOptions,
     extracted: Option<&ExtractedPage>,
@@ -593,7 +593,7 @@ pub(crate) fn emit_output(
     Ok(())
 }
 
-pub(super) fn shrink_contents(document: &mut Value, contents: &[String], limit: usize) {
+pub fn shrink_contents(document: &mut Value, contents: &[String], limit: usize) {
     document["truncated"] = Value::Bool(true);
     if let Some(content_obj) = document.get_mut("content").and_then(Value::as_object_mut) {
         for (field, content) in ["text", "markdown", "html"].iter().zip(contents) {
@@ -626,7 +626,7 @@ pub(super) fn shrink_contents(document: &mut Value, contents: &[String], limit: 
     truncate_json_array(document, "raster_fallbacks", limit);
 }
 
-pub(super) fn truncate_json_array(document: &mut Value, key: &str, limit: usize) {
+pub fn truncate_json_array(document: &mut Value, key: &str, limit: usize) {
     if let Some(items) = document.get_mut(key).and_then(Value::as_array_mut) {
         let mut used = 0usize;
         let keep = items

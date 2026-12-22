@@ -291,7 +291,7 @@ pub struct ResearchArgs {
     #[command(flatten)]
     pub filters: crate::research_filters::ResearchFilterArgs,
     #[command(flatten)]
-    pub limitbreak: crate::limitbreak::LimitBreakArgs,
+    pub limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 }
 
 /// Apply opt-in preset defaults without overriding any explicit user flags (#285).

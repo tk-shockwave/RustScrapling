@@ -7,7 +7,7 @@ use rustscrapling_daemon::{
 
 use crate::daemon;
 
-use super::RequestOptions;
+use rustscrapling_request::RequestOptions;
 
 /// Do not silently ignore transport/profile options that the daemon cannot
 /// represent in its typed request. In those cases use the direct acquisition
@@ -73,12 +73,12 @@ pub(super) async fn request_via_daemon(
     let status = client.status().await.map_err(|e| daemon::typed_error(&e))?;
     // A daemon started without RUSTSCRAPLING_PUBLIC_ONLY would fetch what
     // this process must refuse; the request is fetched here instead (D-042).
-    if crate::policy::public_only() && !status.public_only {
+    if rustscrapling_request::policy::public_only() && !status.public_only {
         return Ok(None);
     }
     // Never silently mix a LimitBreak-enabled daemon with a disabled CLI call,
     // or serve a different LimitBreak profile than the caller requested (D-060).
-    let expected_lb = crate::limitbreak::daemon_info(limitbreak);
+    let expected_lb = daemon::limitbreak_info(limitbreak);
     if status.limitbreak != expected_lb {
         return Ok(None);
     }

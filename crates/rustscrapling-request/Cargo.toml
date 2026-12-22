@@ -1,0 +1,16 @@
+[package]
+name = "rustscrapling-request"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Request options and output formats of the rustscrapling command line"
+repository.workspace = true
+
+[dependencies]
+rustscrapling-browser = { path = "../rustscrapling-browser" }
+rustscrapling-extract = { path = "../rustscrapling-extract" }
+rustscrapling-fetch = { path = "../rustscrapling-fetch" }
+rustscrapling-http = { path = "../rustscrapling-http" }
+clap.workspace = true
+serde_json.workspace = true
+url.workspace = true

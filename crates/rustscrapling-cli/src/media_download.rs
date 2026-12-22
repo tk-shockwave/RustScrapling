@@ -2477,7 +2477,7 @@ pub fn run(args: ImagesArgs) -> Result<(), String> {
         max_body_bytes: limits.max_bytes_per_file.saturating_add(1),
         ..Default::default()
     };
-    crate::policy::guard_http(&mut http_opts);
+    rustscrapling_request::policy::guard_http(&mut http_opts);
 
     let client = Arc::new(HttpClient::new(http_opts).map_err(|err| {
         typed_error(

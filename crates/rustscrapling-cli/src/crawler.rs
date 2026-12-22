@@ -44,7 +44,7 @@ pub struct CrawlArgs {
     #[arg(short, long)]
     pub quiet: bool,
     #[command(flatten)]
-    pub limitbreak: crate::limitbreak::LimitBreakArgs,
+    pub limitbreak: rustscrapling_request::limitbreak::LimitBreakArgs,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -303,7 +303,7 @@ pub fn run(args: CrawlArgs) -> Result<(), String> {
         .build()
         .map_err(|e| format!("initializing crawler runtime: {e}"))?;
     let mut options = HttpOptions::default();
-    crate::policy::guard_http(&mut options);
+    rustscrapling_request::policy::guard_http(&mut options);
     let client = HttpClient::new(options).map_err(|e| format!("initializing HTTP client: {e}"))?;
     // Keep a handle for the opt-in network trace summary
     // (`RUSTSCRAPLING_HTTP_TRACE`); the backend is the one that fetches.
@@ -401,7 +401,7 @@ pub fn run(args: CrawlArgs) -> Result<(), String> {
     let mut report = json!({
         "schema_version": 1,
         "summary": summary,
-        "limitbreak": crate::limitbreak::status_json(lb.as_deref()),
+        "limitbreak": rustscrapling_request::limitbreak::status_json(lb.as_deref()),
     });
     if let Some(trace) = trace_client.trace_summary() {
         report["http_trace"] = trace;

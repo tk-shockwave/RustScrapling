@@ -6,8 +6,8 @@ use rustscrapling_fetch::DecodedContent;
 use rustscrapling_http::HttpClient;
 use serde_json::Value;
 
-use super::options::{error, over_budget, transport_options};
-use super::RequestOptions;
+use rustscrapling_request::options::{error, over_budget, transport_options};
+use rustscrapling_request::RequestOptions;
 
 pub(super) fn fetch_youtube_media_fast_path(
     target: &str,

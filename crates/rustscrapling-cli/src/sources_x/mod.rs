@@ -24,11 +24,11 @@ use std::time::Duration;
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{json, Map, Value};
 
-use crate::policy;
 pub use crate::sources_common::sanitize_and_wrap_untrusted;
 use crate::sources_common::{
     env_non_empty, typed_error, typed_ladder_error as common_typed_ladder_error, validate_base_url,
 };
+use rustscrapling_request::policy;
 
 pub(crate) mod commands;
 pub mod doctor;
