@@ -57,7 +57,7 @@ same hot files. Every PR must follow these rules:
   must say so in the PR and rely on CI.
 - **List the hot files you touched** in the PR template. Hot files are
   `crates/rustscrapling-fetch/src/lib.rs`, `crates/rustscrapling-fetch/src/learning.rs`,
-  `crates/rustscrapling-cli/src/network.rs` and
+  `crates/rustscrapling-cli/src/network/execute.rs` and
   `crates/rustscrapling-cli/src/browser_adapter.rs`. Keep changes there as
   small as possible, and prefer constructors over struct literals for
   `FetchError` / `FetchResponse` so a new field does not break other PRs.
