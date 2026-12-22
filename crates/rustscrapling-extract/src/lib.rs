@@ -305,6 +305,7 @@ pub fn extract_dom_adaptive(
             }
         }
     }
+    stats.record_markdown(&text, &markdown);
     Ok(AdaptiveExtractedPage {
         page: ExtractedPage {
             metadata,
@@ -400,6 +401,7 @@ pub fn extract_with_dual_path(
         page.paragraphs = rank::rank_paragraphs(&raw_paragraphs, options.query.unwrap_or_default());
         page.stats.extracted_chars = chars;
         page.stats.page_chars = page.stats.page_chars.max(chars);
+        page.stats.record_markdown(&page.text, &page.markdown);
     }
     Ok((page, complement))
 }
@@ -425,6 +427,7 @@ pub fn extract_dom_with_structured(
                 page.markdown = body.clone();
                 page.paragraphs =
                     rank::rank_paragraphs(&raw_paragraphs, options.query.unwrap_or_default());
+                page.stats.record_markdown(&page.text, &page.markdown);
             }
         }
     }
@@ -444,10 +447,57 @@ pub struct ExtractionStats {
     pub retained_ratio: f64,
     pub discarded_ratio: f64,
     pub used_full_page_fallback: bool,
+    /// Share of the extracted plain text's letters and digits that the
+    /// Markdown output still carries, link and image targets not counted.
+    /// `retained_ratio` measures root selection; this one measures the
+    /// Markdown conversion, so a converter that drops content shows here
+    /// (#488).
+    pub markdown_retained_ratio: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub removed_chrome_blocks: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub removed_chrome_reasons: Vec<String>,
+}
+
+impl ExtractionStats {
+    /// Set [`Self::markdown_retained_ratio`] from the final `text` and
+    /// `markdown` of one extraction.
+    pub fn record_markdown(&mut self, text: &str, markdown: &str) {
+        let text_chars = text.chars().filter(|c| c.is_alphanumeric()).count();
+        self.markdown_retained_ratio = if text_chars == 0 {
+            1.0
+        } else {
+            round4((markdown_text_chars(markdown) as f64 / text_chars as f64).clamp(0.0, 1.0))
+        };
+    }
+}
+
+/// Letters and digits in `markdown`, skipping the `(...)` target that follows
+/// a link or image label.
+fn markdown_text_chars(markdown: &str) -> usize {
+    let mut count = 0;
+    let mut chars = markdown.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == ']' && chars.peek() == Some(&'(') {
+            chars.next();
+            let mut depth = 1usize;
+            for t in chars.by_ref() {
+                match t {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        } else if c.is_alphanumeric() {
+            count += 1;
+        }
+    }
+    count
 }
 
 struct ContentSelection {
@@ -478,6 +528,7 @@ fn build_stats(
         retained_ratio,
         discarded_ratio,
         used_full_page_fallback,
+        markdown_retained_ratio: 1.0,
         removed_chrome_blocks: 0,
         removed_chrome_reasons: Vec::new(),
     }
@@ -867,6 +918,47 @@ mod extraction_coverage_tests {
         );
         assert!(page.markdown.contains("Rust async pattern #1"));
         assert!(page.markdown.contains("Rust async pattern #20"));
+    }
+
+    /// #488: before #483 the Hacker News page kept 3035 of 3035 characters
+    /// in the root, yet its Markdown held only the footer.
+    #[test]
+    fn markdown_retained_ratio_shows_text_the_markdown_lost() {
+        let text = "Nav\n\n1. First story headline about something\n\
+                    2. Second story headline about another thing\n\nFooter links here";
+        let mut stats = ExtractionStats::default();
+        stats.record_markdown(text, "| Footer links here |");
+        assert!(stats.markdown_retained_ratio < 0.3, "stats={stats:?}");
+
+        stats.record_markdown(
+            "First story Third story",
+            "[First story](https://example.com/a-very-long-path/that-would-inflate/the-count)",
+        );
+        assert_eq!(stats.markdown_retained_ratio, 0.5);
+    }
+
+    #[test]
+    fn markdown_retained_ratio_is_full_when_the_layout_table_converts() {
+        let page = extract(
+            r#"<html><body><center><table id="main">
+              <tr><td><table><tr><td><a href="/a">Nav</a></td></tr></table></td></tr>
+              <tr><td><table>
+                <tr><td>1.</td><td><a href="https://example.com/1">First story headline about something</a></td></tr>
+                <tr><td>2.</td><td><a href="https://example.com/2">Second story headline about another thing</a></td></tr>
+              </table></td></tr>
+              <tr><td>Footer links here</td></tr>
+            </table></center></body></html>"#,
+            ExtractOptions::default(),
+        )
+        .expect("extract");
+        assert_eq!(
+            page.stats.markdown_retained_ratio, 1.0,
+            "stats={:?}",
+            page.stats
+        );
+        assert!(page.markdown.contains("Second story headline"));
+        let json = serde_json::to_value(&page.stats).unwrap();
+        assert_eq!(json["markdown_retained_ratio"], 1.0);
     }
 
     #[test]
