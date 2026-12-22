@@ -1323,63 +1323,65 @@ pub fn exit_codes_catalog() -> Value {
     ])
 }
 
+/// Every `error.kind` label the catalog documents.
+const ERROR_KINDS: &[&str] = &[
+    "invalid_request",
+    "invalid_arguments",
+    "invalid_url",
+    "stage_timeout",
+    "timeout",
+    "rate_limited",
+    "source_refused",
+    "blocked",
+    "blocked_by_policy",
+    "bot_wall",
+    "login_required",
+    "login_wall",
+    "auth_required",
+    "auth_consent_required",
+    "auth_scope",
+    "auth_busy",
+    "auth_store",
+    "empty",
+    "needs_rendering",
+    "thin",
+    "soft_404",
+    "render_failed",
+    "unavailable",
+    "browser_missing",
+    "browser_unavailable",
+    "browser_sandbox_unavailable",
+    "browser",
+    "x_backend_unavailable",
+    "source_http",
+    "http_status",
+    "dns",
+    "connection_refused",
+    "connection_reset",
+    "unexpected_eof",
+    "tls_rejected",
+    "tls_handshake",
+    "tls",
+    "proxy",
+    "transport",
+    "output_too_large",
+    "body_too_large",
+    "unsupported_content",
+    "decode_failed",
+    "pdf_encrypted",
+    "pdf_image_only",
+    "not_found",
+    "parse",
+    "io",
+    "storage",
+    "not_running",
+    "unsupported",
+];
+
 /// Machine-readable error kind catalog exported in `--help-json`, derived from
 /// the exact same rules as runtime stderr enrichment.
 pub fn error_kinds_catalog() -> Value {
-    const KINDS: &[&str] = &[
-        "invalid_request",
-        "invalid_arguments",
-        "invalid_url",
-        "stage_timeout",
-        "timeout",
-        "rate_limited",
-        "source_refused",
-        "blocked",
-        "blocked_by_policy",
-        "bot_wall",
-        "login_required",
-        "login_wall",
-        "auth_required",
-        "auth_consent_required",
-        "auth_scope",
-        "auth_busy",
-        "auth_store",
-        "empty",
-        "needs_rendering",
-        "thin",
-        "soft_404",
-        "render_failed",
-        "unavailable",
-        "browser_missing",
-        "browser_unavailable",
-        "browser_sandbox_unavailable",
-        "browser",
-        "x_backend_unavailable",
-        "source_http",
-        "http_status",
-        "dns",
-        "connection_refused",
-        "connection_reset",
-        "unexpected_eof",
-        "tls_rejected",
-        "tls_handshake",
-        "tls",
-        "proxy",
-        "transport",
-        "output_too_large",
-        "body_too_large",
-        "unsupported_content",
-        "decode_failed",
-        "pdf_encrypted",
-        "pdf_image_only",
-        "not_found",
-        "parse",
-        "io",
-        "storage",
-        "not_running",
-        "unsupported",
-    ];
-    let items: Vec<Value> = KINDS
+    let items: Vec<Value> = ERROR_KINDS
         .iter()
         .map(|&kind| {
             let (exit_code, retryable, suggested_action) = base_meta_for_kind(kind);
@@ -1968,6 +1970,72 @@ mod tests {
         assert_eq!(
             out["error"]["recovery_command"],
             "rscr stealth https://example.com/wall"
+        );
+    }
+
+    /// #482: a suggested command must run on this version of the CLI.
+    #[test]
+    fn every_suggested_command_matches_clap_definitions() {
+        use crate::command_check;
+
+        const URL: &str = "https://example.com/page";
+        let argvs: &[&[&str]] = &[
+            &["rscr", URL],
+            &["rscr", "auto", URL, "--tier", "http"],
+            &["rscr", "auto", URL, "--tier", "browser"],
+            &["rscr", "auto", URL, "--tier", "stealth"],
+            &["rscr", "auto", URL, "--method", "post"],
+            &["rscr", "auto"],
+            &["rscr", "extract", "get", URL, "out.md"],
+            &["rscr", "extract", "fetch", URL, "out.md"],
+            &["rscr", "source", "x", "search", "rust"],
+            &["rscr", "daemon", "status"],
+            &["rscr", "auot", URL],
+            &["rscr", "fetch", URL],
+        ];
+        // Wording and attempts that select a branch inside one kind.
+        let messages = [
+            "failed",
+            "chrome is missing",
+            "too many redirects",
+            "proxy tunnel returned 407",
+        ];
+        let root = command_check::cli();
+        let mut checked = 0;
+        let mut problems = std::collections::BTreeSet::new();
+        for kind in ERROR_KINDS {
+            for argv in argvs {
+                for message in messages {
+                    for extra in [
+                        json!({}),
+                        json!({"attempts": [{"tier": "browser"}], "retry_after_s": 5}),
+                        json!({"status": 503, "final_url": "https://example.com/"}),
+                    ] {
+                        let mut error = json!({"kind": kind, "message": message, "hint": "h"});
+                        error
+                            .as_object_mut()
+                            .unwrap()
+                            .extend(extra.as_object().unwrap().clone());
+                        let (out, _) = enrich(json!({"schema_version": 1, "error": error}), argv);
+                        for field in ["suggested_command", "recovery_command"] {
+                            let Some(command) = out["error"][field].as_str() else {
+                                continue;
+                            };
+                            let command = command.rsplit(" && ").next().unwrap();
+                            checked += 1;
+                            if let Err(why) = command_check::check(&root, command) {
+                                problems.insert(format!("{kind}: {why}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 500, "only {checked} commands produced");
+        assert!(
+            problems.is_empty(),
+            "errors suggest commands the CLI does not have:\n{}",
+            problems.into_iter().collect::<Vec<_>>().join("\n")
         );
     }
 

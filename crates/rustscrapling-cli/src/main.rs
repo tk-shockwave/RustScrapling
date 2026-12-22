@@ -8,6 +8,8 @@ mod auth_cdp;
 mod batch_explain;
 mod browser_adapter;
 mod cli_args;
+#[cfg(test)]
+mod command_check;
 mod crawler;
 mod curl;
 mod daemon;
