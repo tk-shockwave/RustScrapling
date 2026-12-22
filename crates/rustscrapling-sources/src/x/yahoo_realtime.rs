@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::sources_common::JsonScanner;
+use crate::common::JsonScanner;
 use rustscrapling_http::HttpClient;
 use serde_json::{json, Map, Value};
 use url::Url;

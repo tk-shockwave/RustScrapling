@@ -30,7 +30,7 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest, HttpResponse};
 use serde_json::{json, Value};
 use url::Url;
 
-use crate::sources_common::{
+use crate::common::{
     build_passthrough_request_options, classify_status_kind, decode_response_text, env_non_empty,
     response_header, typed_error, PassthroughRequestOpts, SourceErrorKind,
 };
@@ -376,7 +376,7 @@ fn resolve_media_url(raw: &str, page_url: Option<&str>) -> String {
 /// `captions`) from `ytInitialPlayerResponse` (completely skipping
 /// `streamingData`/`adPlacements`/`playbackTracking`), and scans `ytInitialData`
 /// directly for chapter renderers without materializing the full 200KB+ JSON tree.
-pub(crate) fn parse_youtube_watch_html_fast(
+pub fn parse_youtube_watch_html_fast(
     html: &str,
     page_url: Option<&str>,
 ) -> Result<YoutubeWatchInfo, String> {
@@ -645,13 +645,13 @@ async fn http_get_text(
 }
 
 /// Returns true when `target` is a YouTube watch/shorts/live/youtu.be URL.
-pub(crate) fn is_youtube_target(target: &str) -> bool {
+pub fn is_youtube_target(target: &str) -> bool {
     extract_youtube_video_id(target).is_some()
 }
 
 /// Returns true when an HTTP response body/headers represent a Podcast RSS feed
 /// or standalone WebVTT/SRT subtitle track suitable for media transcript extraction.
-pub(crate) fn is_media_http_response(resp: &HttpResponse) -> bool {
+pub fn is_media_http_response(resp: &HttpResponse) -> bool {
     if !(200..300).contains(&resp.status) || resp.body.is_empty() {
         return false;
     }
@@ -706,7 +706,7 @@ fn build_media_document(
 }
 
 /// Fetch a YouTube watch page + caption track purely over HTTP (never downloads media).
-pub(crate) async fn fetch_youtube_document(
+pub async fn fetch_youtube_document(
     client: &HttpClient,
     original_url: &str,
     preferred_langs: &[String],
@@ -922,7 +922,7 @@ async fn fetch_youtube_document_inner(
 /// Upgrade a fetched Podcast RSS or WebVTT/SRT HTTP response into a structured
 /// media transcript document (fetching `<podcast:transcript>` and optional
 /// `<podcast:chapters>` concurrently over HTTP without touching audio/video enclosures).
-pub(crate) async fn extract_media_from_response(
+pub async fn extract_media_from_response(
     client: &HttpClient,
     resp: &HttpResponse,
     episode_selector: Option<&str>,

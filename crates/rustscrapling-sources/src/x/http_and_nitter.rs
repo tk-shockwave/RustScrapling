@@ -10,7 +10,7 @@ use url::Url;
 
 use super::commands::mirror_breaker_key;
 use super::*;
-use crate::sources_common::{
+use crate::common::{
     atomic_write_bytes, decode_response_text, global_mirror_breaker,
     now_unix_secs as now_epoch_secs, validate_redirect_target as common_validate_redirect_target,
 };

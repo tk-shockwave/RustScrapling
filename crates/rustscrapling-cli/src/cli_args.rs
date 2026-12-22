@@ -277,17 +277,17 @@ pub(crate) enum CrawlAction {
 #[derive(Subcommand)]
 pub(crate) enum SourceAction {
     /// Fetch X (Twitter) posts, comments, profiles, and searches without login via mirror ladders.
-    X(crate::sources_x::XArgs),
+    X(rustscrapling_sources::x::XArgs),
     /// Fetch Reddit subreddits, search results, and post comments via a login-free mirror ladder.
-    Reddit(crate::sources_reddit::RedditArgs),
+    Reddit(rustscrapling_sources::reddit::RedditArgs),
     /// Fetch Bluesky, Mastodon, Telegram, Hatena Bookmark, Zenn, note, Qiita, and Substack without login.
-    Social(crate::sources_social::SocialArgs),
+    Social(rustscrapling_sources::social::SocialArgs),
     /// Extract transcripts, chapters, and links from YouTube, Podcast RSS, or subtitle URLs over pure HTTP.
-    Media(crate::sources_media::MediaArgs),
+    Media(rustscrapling_sources::media::MediaArgs),
     /// Discover, magic-byte verify, and content-hash download images from a webpage or direct image URL.
-    Images(crate::media_download::ImagesArgs),
+    Images(rustscrapling_sources::media_download::ImagesArgs),
     /// Fetch official primary sources (SEC EDGAR, Japan e-Gov laws, World Bank, EDINET, e-Stat) as structured JSON/Markdown/CSV.
-    Official(crate::sources_official::OfficialArgs),
+    Official(rustscrapling_sources::official::OfficialArgs),
 }
 
 #[derive(Args)]

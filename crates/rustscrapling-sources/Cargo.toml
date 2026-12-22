@@ -1,0 +1,20 @@
+[package]
+name = "rustscrapling-sources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Site-specific readers and search engines for the rustscrapling command line"
+repository.workspace = true
+
+[dependencies]
+rustscrapling-dom = { path = "../rustscrapling-dom" }
+rustscrapling-extract = { path = "../rustscrapling-extract" }
+rustscrapling-fetch = { path = "../rustscrapling-fetch" }
+rustscrapling-http = { path = "../rustscrapling-http" }
+rustscrapling-request = { path = "../rustscrapling-request" }
+rustscrapling-select = { path = "../rustscrapling-select" }
+clap.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+url.workspace = true

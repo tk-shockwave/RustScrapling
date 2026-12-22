@@ -23,7 +23,6 @@ mod install;
 mod logging;
 mod map;
 mod mcp_cmd;
-mod media_download;
 mod network;
 mod open_browser;
 mod persona_cmd;
@@ -35,12 +34,6 @@ mod select_cmd;
 mod sessions;
 mod shell;
 mod skills_bundle;
-mod sources_common;
-mod sources_media;
-mod sources_official;
-mod sources_reddit;
-mod sources_social;
-mod sources_x;
 #[cfg(test)]
 mod tear_pbt_tests;
 mod vault;
@@ -191,12 +184,12 @@ fn run(raw_args: Vec<std::ffi::OsString>) -> Result<(), String> {
         Command::Research(args) => research::run(args),
         Command::Crawl(cmd) => dispatch_crawl(cmd),
         Command::Source { action } => match action {
-            SourceAction::X(args) => sources_x::run(args),
-            SourceAction::Reddit(args) => sources_reddit::run(args),
-            SourceAction::Social(args) => sources_social::run(args),
-            SourceAction::Media(args) => sources_media::run(args),
-            SourceAction::Images(args) => media_download::run(args),
-            SourceAction::Official(args) => sources_official::run(args),
+            SourceAction::X(args) => rustscrapling_sources::x::run(args),
+            SourceAction::Reddit(args) => rustscrapling_sources::reddit::run(args),
+            SourceAction::Social(args) => rustscrapling_sources::social::run(args),
+            SourceAction::Media(args) => rustscrapling_sources::media::run(args),
+            SourceAction::Images(args) => rustscrapling_sources::media_download::run(args),
+            SourceAction::Official(args) => rustscrapling_sources::official::run(args),
         },
         Command::Select(cmd) => select_cmd::run_dom_command(cmd),
         Command::Extract(args) => extract::run(args),

@@ -22,12 +22,6 @@ use super::fetch::{
 };
 use super::fusion::{select_query_adaptive_mmr_urls, FusionMmrConfig};
 
-use super::search_builtin::{
-    build_search_endpoint_url, parse_provider_json, search_builtin_engines_with_policy,
-    search_swarm_engines, BuiltinEngineSpec, BuiltinSearchError, CommandSearchProvider,
-    SearchAttempt, SearchAttemptOutcome, SearchHit, SearchMetadata, SearchProvider,
-    SearchQuorumPolicy, SwarmPolicy,
-};
 use super::url_select::{
     canonicalize_url, deduplicate_urls, host_of_url, select_primary_hop_urls, text_token_hashes,
     token_hash_jaccard, AuthorityUrlInput,
@@ -35,6 +29,12 @@ use super::url_select::{
 use super::{
     apply_research_preset, daemon_compatible, research_http_tier_budget, ResearchArgs,
     ResearchFormat, ResearchTier, SearchEngineChoice,
+};
+use rustscrapling_sources::search::{
+    build_search_endpoint_url, parse_provider_json, search_builtin_engines_with_policy,
+    search_swarm_engines, BuiltinEngineSpec, BuiltinSearchError, CommandSearchProvider,
+    SearchAttempt, SearchAttemptOutcome, SearchHit, SearchMetadata, SearchProvider,
+    SearchQuorumPolicy, SwarmPolicy,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

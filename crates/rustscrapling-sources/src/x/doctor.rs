@@ -22,7 +22,7 @@ use super::{
     XConfig, DEFAULT_FXEMBED_BASE, DEFAULT_MAX_BODY_BYTES, DEFAULT_NITTER_INSTANCES,
     DEFAULT_SYNDICATION_URL,
 };
-use crate::sources_common::now_unix_secs;
+use crate::common::now_unix_secs;
 
 const DEFAULT_X_PROBE_TIMEOUT_SECS: u64 = 5;
 const MAX_X_PROBE_BODY_BYTES: usize = 512 * 1024;

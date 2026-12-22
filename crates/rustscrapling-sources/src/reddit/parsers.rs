@@ -11,7 +11,7 @@ use url::Url;
 use super::http_and_health::contains_ascii_ci;
 use super::render_and_cache::*;
 use super::*;
-use crate::sources_common::{
+use crate::common::{
     decode_xml_entities, extract_xml_blocks, extract_xml_tag_attr as extract_xml_attr, strip_cdata,
     JsonScanner,
 };

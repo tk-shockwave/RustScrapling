@@ -7,7 +7,7 @@ use url::Url;
 
 use super::render_and_cache::{read_redlib_health_cache, sha256_hex, write_redlib_health_cache};
 use super::*;
-use crate::sources_common::{decode_response_text, env_non_empty, MirrorCircuitBreaker};
+use crate::common::{decode_response_text, env_non_empty, MirrorCircuitBreaker};
 
 /// Zero-allocation ASCII case-insensitive substring check (`needle` must be lowercase ASCII).
 #[inline]

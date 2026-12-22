@@ -7,7 +7,7 @@ use super::render_and_cache::{
     extract_permalink_from_url, extract_post_id_from_url, extract_subreddit_from_url,
 };
 use super::*;
-use crate::research::{
+use crate::search::{
     search_builtin_engines, BuiltinEngineSpec, SearchAttemptOutcome, SearchEngineChoice,
 };
 

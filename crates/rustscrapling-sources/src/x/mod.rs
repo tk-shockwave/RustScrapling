@@ -24,20 +24,20 @@ use std::time::Duration;
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{json, Map, Value};
 
-pub use crate::sources_common::sanitize_and_wrap_untrusted;
-use crate::sources_common::{
+pub use crate::common::sanitize_and_wrap_untrusted;
+use crate::common::{
     env_non_empty, typed_error, typed_ladder_error as common_typed_ladder_error, validate_base_url,
 };
 use rustscrapling_request::policy;
 
-pub(crate) mod commands;
+pub mod commands;
 pub mod doctor;
 mod http_and_nitter;
 mod parsers;
 mod render;
 #[cfg(test)]
 mod tests;
-pub(crate) mod yahoo_realtime;
+pub mod yahoo_realtime;
 
 use commands::{run_comments, run_profile, run_read, run_search};
 use render::emit_output;
@@ -462,7 +462,7 @@ pub struct XPost {
     pub hashtags: Vec<String>,
     pub quote: Option<Box<XPost>>,
     pub hydrated: Option<bool>,
-    pub(super) author_profile: Option<XUserProfile>,
+    pub author_profile: Option<XUserProfile>,
     pub source_channel: Option<String>,
     pub kind: Option<String>,
     pub all_terms_matched: Option<bool>,
