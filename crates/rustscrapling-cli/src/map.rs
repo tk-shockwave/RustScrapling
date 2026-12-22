@@ -1,4 +1,4 @@
-//! Fast, TOML-free site URL mapping (`rscr map`, Issue #299).
+//! Fast, TOML-free site URL mapping (`rscr crawl map`, Issue #299).
 //!
 //! Discovers and deduplicates URLs for a target site in strict priority order:
 //! 1. `/llms.txt` and `/llms-full.txt`
@@ -177,7 +177,7 @@ fn validate_target_url(raw: &str) -> Result<Url, String> {
         typed_error(
             "invalid_arguments",
             format!("Invalid URL: {raw}"),
-            "Pass a full http:// or https:// URL, e.g. `rscr map https://example.com`",
+            "Pass a full http:// or https:// URL, e.g. `rscr crawl map https://example.com`",
         )
     })?;
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {

@@ -1,5 +1,5 @@
 //! Deterministic local mock-server integration tests for official primary
-//! data source adapters (`rscr official <edgar|egov|worldbank|edinet|estat>`, Issue #307).
+//! data source adapters (`rscr source official <edgar|egov|worldbank|edinet|estat>`, Issue #307).
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -490,7 +490,7 @@ fn edinet_and_estat_require_opt_in_keys_and_redact_credentials() {
     assert!(err_json["error"]["hint"]
         .as_str()
         .unwrap_or("")
-        .contains("rscr vault set"));
+        .contains("rscr auth vault set"));
 
     // 2. EDINET with mock server & env key sends header and filters doc_type.
     let server = MockServer::start(|req| {

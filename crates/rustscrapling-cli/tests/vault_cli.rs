@@ -1,4 +1,4 @@
-//! `rustscrapling vault`: secrets travel through standard input or files,
+//! `rustscrapling auth vault`: secrets travel through standard input or files,
 //! never through argv, and land encrypted in an owner-only file.
 //! Issue #293 adds domain-scoped Read-Only Auth Vault profiles, zero-exposure
 //! redaction, physical Read-Only method/domain guards, and session-expiry detection.

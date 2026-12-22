@@ -1,4 +1,4 @@
-//! Deterministic local mock-server integration tests for `rscr map` (Issue #299).
+//! Deterministic local mock-server integration tests for `rscr crawl map` (Issue #299).
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -224,7 +224,7 @@ fn map_merges_all_sources_in_priority_order_with_dedup_and_gzip_sitemap() {
     let out = Command::new(bin)
         .args(["crawl", "map", &server.origin(), "--json", "--direct"])
         .output()
-        .expect("run rscr map --json");
+        .expect("run rscr crawl map --json");
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -343,7 +343,7 @@ fn map_plain_text_pipes_directly_into_auto_stdin() {
             "--direct",
         ])
         .output()
-        .expect("run rscr map plain");
+        .expect("run rscr crawl map plain");
     assert!(
         map_out.status.success(),
         "map stderr: {}",

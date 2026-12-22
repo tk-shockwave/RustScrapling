@@ -1577,9 +1577,9 @@ pub(crate) fn canonical_origin_root_url(url: &str) -> Option<String> {
 pub(crate) fn redirect_loop_error(url: &str) -> FetchError {
     let hint = match canonical_origin_root_url(url) {
         Some(root) => format!(
-            "Target URL triggered a browser redirect loop; try the canonical URL ({root}) or inspect redirects with `rscr get --no-redirects`"
+            "Target URL triggered a browser redirect loop; try the canonical URL ({root}) or inspect redirects with `rscr auto <URL> --tier http --no-redirects`"
         ),
-        None => "Target URL triggered a browser redirect loop; inspect redirects with `rscr get --no-redirects` or check cookies/canonical URL".to_string(),
+        None => "Target URL triggered a browser redirect loop; inspect redirects with `rscr auto <URL> --tier http --no-redirects` or check cookies/canonical URL".to_string(),
     };
     FetchError::new(
         FetchErrorKind::Transport,

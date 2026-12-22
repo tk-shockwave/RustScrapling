@@ -1,5 +1,5 @@
 //! Magic-byte verified image acquisition, content-hash storage, and provenance
-//! (`rscr images <URL>`, Issue #388 / Roadmap #380 P3).
+//! (`rscr source images <URL>`, Issue #388 / Roadmap #380 P3).
 //!
 //! Design invariants:
 //! - NEVER trust URL file extensions or HTTP `Content-Type` headers. Format and
@@ -2430,7 +2430,7 @@ async fn fetch_single_image(
     Err(primary_err)
 }
 
-/// Entry point for `rscr images <URL>`.
+/// Entry point for `rscr source images <URL>`.
 pub fn run(args: ImagesArgs) -> Result<(), String> {
     validate_base_url(&args.url, "url")?;
     if args.timeout == 0 {
@@ -3266,7 +3266,7 @@ mod tests {
             ca_bundle: None,
         };
 
-        run(args).expect("rscr images mock run succeeds");
+        run(args).expect("rscr source images mock run succeeds");
         let _ = server.join();
 
         let manifest_raw = fs::read_to_string(out_dir.join("manifest.json")).unwrap();

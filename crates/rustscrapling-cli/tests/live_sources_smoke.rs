@@ -39,7 +39,7 @@ fn live_smoke_x_read_public_status() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling x read");
+        .expect("spawn rustscrapling source x read");
     // Accept either a valid schema_version=1 post payload or a structured schema_version=1 error
     // (e.g. if the sample status ID is unavailable), ensuring no panic or malformed output.
     let raw = if out.status.success() {
@@ -91,7 +91,7 @@ fn live_smoke_social_bluesky_search() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling social bluesky search");
+        .expect("spawn rustscrapling source social bluesky search");
     let doc = assert_json_ok(&out, "social bluesky search");
     assert_eq!(doc["platform"], "bluesky");
     assert!(
@@ -115,7 +115,7 @@ fn live_smoke_social_zenn_topic() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling social zenn");
+        .expect("spawn rustscrapling source social zenn");
     let doc = assert_json_ok(&out, "social zenn --topic rust");
     assert_eq!(doc["platform"], "zenn");
     assert!(
@@ -138,7 +138,7 @@ fn live_smoke_social_hatena_entry() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling social hatena");
+        .expect("spawn rustscrapling source social hatena");
     let doc = assert_json_ok(&out, "social hatena");
     assert_eq!(doc["platform"], "hatena");
     assert!(
@@ -161,7 +161,7 @@ fn live_smoke_official_edgar_aapl() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling official edgar");
+        .expect("spawn rustscrapling source official edgar");
     let doc = assert_json_ok(&out, "official edgar AAPL");
     assert_eq!(doc["official"]["source"], "sec_edgar");
     assert!(
@@ -186,7 +186,7 @@ fn live_smoke_official_worldbank_gdp() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling official worldbank");
+        .expect("spawn rustscrapling source official worldbank");
     let doc = assert_json_ok(&out, "official worldbank GDP");
     assert_eq!(doc["official"]["source"], "world_bank");
     assert!(
@@ -210,7 +210,7 @@ fn live_smoke_official_egov_search() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling official egov");
+        .expect("spawn rustscrapling source official egov");
     let doc = assert_json_ok(&out, "official egov search");
     assert_eq!(doc["official"]["source"], "egov_law");
     assert!(
@@ -234,7 +234,7 @@ fn live_smoke_media_youtube() {
             "20",
         ])
         .output()
-        .expect("spawn rustscrapling media");
+        .expect("spawn rustscrapling source media");
     let doc = assert_json_ok(&out, "media youtube");
     assert_eq!(doc["schema_version"], 1);
     assert_eq!(doc["media"]["video_id"], "jNQXAC9IVRw");

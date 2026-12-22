@@ -649,7 +649,7 @@ fn validate_persona_binding(spec: Option<&str>) -> Result<Option<String>, String
     };
     let persona = Persona::load(raw).map_err(|e| {
         format!(
-            "invalid --persona '{raw}': {e} (run `rscr persona list` for built-in presets or pass a valid persona JSON file)"
+            "invalid --persona '{raw}': {e} (run `rscr doctor persona list` for built-in presets or pass a valid persona JSON file)"
         )
     })?;
     let id = validate_inherit_field("persona id", &persona.id)?;
@@ -837,7 +837,7 @@ pub(crate) fn resolve_inherited_profile_for_request(
                         "Inherited cookie '{cookie_name}' in profile '{profile}' no longer exists"
                     ),
                     &format!(
-                        "Re-import with `rscr vault inherit import --profile {profile} --allow-domain {guard_domain}`"
+                        "Re-import with `rscr auth vault inherit import --profile {profile} --allow-domain {guard_domain}`"
                     ),
                 )
             })?;
@@ -849,7 +849,7 @@ pub(crate) fn resolve_inherited_profile_for_request(
                     "Inherited profile '{profile}' cookie '{cookie_name}' has a malformed encrypted payload"
                 ),
                 &format!(
-                    "Re-import with `rscr vault inherit import --profile {profile} --allow-domain {guard_domain}`"
+                    "Re-import with `rscr auth vault inherit import --profile {profile} --allow-domain {guard_domain}`"
                 ),
             )
         })?;
@@ -915,7 +915,7 @@ pub(crate) fn resolve_inherited_profile_for_request(
                 "All inherited cookies for profile '{profile}' (domain '{guard_domain}') have expired"
             ),
             &format!(
-                "Re-import fresh cookies with `rscr vault inherit import --profile {profile} --allow-domain {guard_domain}`"
+                "Re-import fresh cookies with `rscr auth vault inherit import --profile {profile} --allow-domain {guard_domain}`"
             ),
         ));
     }

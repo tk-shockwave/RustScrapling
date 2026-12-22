@@ -1,11 +1,11 @@
-//! Primary official data source adapters (`rscr official <edgar|egov|worldbank|edinet|estat>`, Issue #307).
+//! Primary official data source adapters (`rscr source official <edgar|egov|worldbank|edinet|estat>`, Issue #307).
 //!
 //! Provides deterministic, pure-HTTP adapters for public primary sources:
 //! - **SEC EDGAR** (`edgar`): 10-K / 10-Q / 8-K submissions and XBRL company facts (no API key)
 //! - **Japan e-Gov Law API v2** (`egov`): law search and article-level text retrieval (no API key)
 //! - **World Bank Open Data API v2** (`worldbank`): indicator search and country time series (no API key)
-//! - **Japan FSA EDINET API v2** (`edinet`): statutory filings list (opt-in API key via env / `rscr vault`)
-//! - **Japan e-Stat API v3** (`estat`): government statistics search & data (opt-in App ID via env / `rscr vault`)
+//! - **Japan FSA EDINET API v2** (`edinet`): statutory filings list (opt-in API key via env / `rscr auth vault`)
+//! - **Japan e-Stat API v3** (`estat`): government statistics search & data (opt-in App ID via env / `rscr auth vault`)
 //!
 //! Every response attaches `source_tier: "official"` and `source_role: "primary"` metadata,
 //! provenance fields (`published_at`, `document_id`, `source_url`), and normalized
@@ -197,7 +197,7 @@ pub struct EdinetArgs {
     /// EDINET Subscription-Key (or set EDINET_API_KEY, or use --vault).
     #[arg(long)]
     pub api_key: Option<String>,
-    /// Path to local rscr vault JSON (reads scope "edinet", key_id "api_key").
+    /// Path to local rscr auth vault JSON (reads scope "edinet", key_id "api_key").
     #[arg(long)]
     pub vault: Option<PathBuf>,
     /// Passphrase for --vault (or set RUSTSCRAPLING_VAULT_PASSPHRASE).
@@ -221,7 +221,7 @@ pub struct EstatArgs {
     /// e-Stat App ID (or set ESTAT_APP_ID, or use --vault).
     #[arg(long)]
     pub api_key: Option<String>,
-    /// Path to local rscr vault JSON (reads scope "estat", key_id "app_id").
+    /// Path to local rscr auth vault JSON (reads scope "estat", key_id "app_id").
     #[arg(long)]
     pub vault: Option<PathBuf>,
     /// Passphrase for --vault (or set RUSTSCRAPLING_VAULT_PASSPHRASE).
@@ -276,7 +276,7 @@ fn resolve_opt_in_secret(
                 official_error(
                     "auth_required",
                     format!("Failed to read {scope}/{key_id} from vault: {err}"),
-                    "Verify --vault path, passphrase, and key registration via `rscr vault list`",
+                    "Verify --vault path, passphrase, and key registration via `rscr auth vault list`",
                 )
             })?;
         if let Some(val) = secret
@@ -290,7 +290,7 @@ fn resolve_opt_in_secret(
         "auth_required",
         format!("API credential required for {scope} ({env_var} not set)"),
         format!(
-            "Set {env_var}, pass --api-key, or store it with `rscr vault set --scope {scope} --key-id {key_id}` and pass --vault"
+            "Set {env_var}, pass --api-key, or store it with `rscr auth vault set --scope {scope} --key-id {key_id}` and pass --vault"
         ),
     ))
 }
@@ -1250,8 +1250,8 @@ async fn run_egov(
         .ok_or_else(|| {
             official_error(
                 "invalid_arguments",
-                "Specify either a <LAW_ID> or --search <KEYWORD> for `rscr official egov`",
-                "Example: `rscr official egov --search 個人情報保護法` or `rscr official egov 415AC0000000057`",
+                "Specify either a <LAW_ID> or --search <KEYWORD> for `rscr source official egov`",
+                "Example: `rscr source official egov --search 個人情報保護法` or `rscr source official egov 415AC0000000057`",
             )
         })?;
 
@@ -1496,8 +1496,8 @@ async fn run_worldbank(
         .ok_or_else(|| {
             official_error(
                 "invalid_arguments",
-                "Specify an <INDICATOR> code or --search <KEYWORD> for `rscr official worldbank`",
-                "Example: `rscr official worldbank NY.GDP.MKTP.CD --country JPN;USA --date 2020:2024`",
+                "Specify an <INDICATOR> code or --search <KEYWORD> for `rscr source official worldbank`",
+                "Example: `rscr source official worldbank NY.GDP.MKTP.CD --country JPN;USA --date 2020:2024`",
             )
         })?;
     let country_param = args.country.trim().replace(',', ";");
@@ -2095,8 +2095,8 @@ async fn run_estat(
         .ok_or_else(|| {
             official_error(
                 "invalid_arguments",
-                "Specify --stats-id <ID> or --search <KEYWORD> for `rscr official estat`",
-                "Example: `rscr official estat --stats-id 0003410379` or `rscr official estat --search 人口推計`",
+                "Specify --stats-id <ID> or --search <KEYWORD> for `rscr source official estat`",
+                "Example: `rscr source official estat --stats-id 0003410379` or `rscr source official estat --search 人口推計`",
             )
         })?;
 

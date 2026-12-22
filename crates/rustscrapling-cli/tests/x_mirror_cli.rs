@@ -1,4 +1,4 @@
-//! Deterministic local mock-server integration tests for `rscr x` (Issue #319):
+//! Deterministic local mock-server integration tests for `rscr source x` (Issue #319):
 //! - `read`: FxEmbed v2 -> FxEmbed v1 -> Syndication fallback ladder + browser UA check
 //! - `comments`: FxEmbed v2 conversation cursor pagination
 //! - `profile`: FxEmbed v2 `with_replies=1` 1-retry -> Nitter `/<handle>` fallback
