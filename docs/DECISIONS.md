@@ -968,3 +968,21 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
 - 入れなかったもの: issue の案 3（学習の記録に実際の WAF の名前を持たせる）。headed から始まる取得は Cloudflare の経路を通るが、ページの中身から実際の WAF を判定し直して同じ待ち方をする。余分な処理は DOM を 1 回調べる分だけなので、保存形式を変えるほどの効果はない。
 - 試験: `only_a_captcha_for_a_person_ends_the_wait_after_one_quiet_cycle`、`a_site_that_refused_the_headed_window_is_not_shown_another_one_right_away`。
 - 戻し方: `poll_interval_ms` を 100 に戻し、`shows_captcha_for_a_person` と `HEADED_REFUSAL_COOLDOWN` を使う分岐を外す。
+
+## D-070 新しい clearance の再送は、続けて 3 回断られるまで試す（D-049 の修正、2026-12-23、`perf/replay-retry`）
+
+- 問題（issue #536）: D-049 は、新しい clearance の再送が 1 回断られただけで、そのホストを 1 時間ブラウザだけにしていた。同じサイトでも最初の 1 回の結果しだいで、daemon ごとに HTTP とブラウザのどちらを使い続けるかが分かれた。
+- 決定: ホスト、送信元、IP の種類の組ごとに、断られた回数を数える。続けて 3 回になったら、これまでどおり 1 時間ブラウザだけにする。1 回通ったら数え直す。断られた clearance をすぐ捨てるのは変えない。
+- 実測: 変更前と変更後の daemon を 6 本ずつ動かし、各サイトを 8 回ずつ取った。1 回目は必ずブラウザなので、2〜8 回目の 42 回を比べる。どちらも 42 回とも本文が取れた。
+
+| サイト | 版 | HTTP で取れた回数 | 所要時間の中央値 | 合計時間 | CPU |
+|---|---|---:|---:|---:|---:|
+| Stack Overflow | 変更前 | 28/42 | 2,277 ms | 150 秒 | 116 秒 |
+| | 変更後 | 39/42 | 2,121 ms | 111 秒 | 33 秒 |
+| Product Hunt | 変更前 | 14/42 | 1,598 ms | 62 秒 | 75 秒 |
+| | 変更後 | 40/42 | 65 ms | 14 秒 | 15 秒 |
+
+- 変更後の 12 組では、1 回目の再送が通ったのが 7 組、断られたのが 5 組だった。断られた 5 組は、どれも 2 回目の再送で通った。
+- 互換影響: 再送が一度も通らないサイトでは、1 時間あたり HTTP の要求が最大 2 回増える。
+- 試験: `the_host_rests_after_three_fresh_clearances_are_refused_in_a_row`。
+- 戻し方: `MAX_FRESH_REFUSALS` を 1 にする。

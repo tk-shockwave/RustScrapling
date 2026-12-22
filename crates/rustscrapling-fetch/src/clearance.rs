@@ -39,9 +39,13 @@ const REDACTED: &str = "[REDACTED]";
 const SESSION_CLEARANCE_TTL: Duration = Duration::from_secs(30 * 60);
 /// Bound on kept clearances; the one expiring first is dropped first.
 const MAX_CLEARANCES: usize = 1024;
-/// How long a `(host, egress)` whose fresh clearance was refused goes to the
-/// browser only. A clearance tied to another egress address (a rotating proxy)
-/// would otherwise cost one refused HTTP request on every page.
+/// Fresh clearances refused in a row before a `(host, egress)` rests. A site
+/// that refuses one often accepts the next, and a replay costs far less than a
+/// browser.
+const MAX_FRESH_REFUSALS: u32 = 3;
+/// How long a rested `(host, egress)` goes to the browser only. A clearance
+/// tied to another egress address (a rotating proxy) would otherwise cost one
+/// refused HTTP request on every page.
 const REFUSED_REPLAY_TTL: Duration = Duration::from_secs(60 * 60);
 
 /// Canonical vendor priority order when extracting bundles from a cookie jar.
@@ -521,7 +525,8 @@ impl Clearance {
 #[derive(Default)]
 pub(crate) struct ClearanceStore {
     clearances: HashMap<ClearanceKey, Clearance>,
-    refused: HashMap<(String, String, Option<IpFamily>), Instant>,
+    /// How many in a row, and when the last one was.
+    refused: HashMap<(String, String, Option<IpFamily>), (u32, Instant)>,
     /// Text the browser read, by page (D-048's measure). A replay of that
     /// page that reads as much is the same page, however short it is. The
     /// measure belongs to one page: another page of the host may need
@@ -603,11 +608,12 @@ impl ClearanceStore {
         let host = url.host_str()?.to_ascii_lowercase();
         let egress = normalize_egress(proxy_or_label);
         let refused_key = (host.clone(), egress.clone(), ip_family);
-        if let Some(refused_at) = self.refused.get(&refused_key) {
-            if refused_at.elapsed() < REFUSED_REPLAY_TTL {
+        if let Some((times, last)) = self.refused.get(&refused_key) {
+            if last.elapsed() >= REFUSED_REPLAY_TTL {
+                self.refused.remove(&refused_key);
+            } else if *times >= MAX_FRESH_REFUSALS {
                 return None;
             }
-            self.refused.remove(&refused_key);
         }
         let now = now_unix_s();
         // Prefer an exact-host match first, then fall back to any domain-matching clearance.
@@ -651,6 +657,10 @@ impl ClearanceStore {
                 clearance.worked = true;
             }
         }
+        if let Some(host) = url.host_str() {
+            self.refused
+                .remove(&(host.to_ascii_lowercase(), egress, ip_family));
+        }
     }
 
     /// The direct-egress replay to `url` was refused.
@@ -660,16 +670,17 @@ impl ClearanceStore {
     }
 
     /// The replay to `url` on `proxy_or_label` was refused: its clearance for
-    /// that egress is immediately evicted. One that never worked rests only
-    /// `(host, egress)` without affecting other egresses (#69, #130).
+    /// that egress is immediately evicted. [`MAX_FRESH_REFUSALS`] in a row that
+    /// never worked rest only `(host, egress)` without affecting other egresses
+    /// (#69, #130).
     #[cfg(test)]
     pub(crate) fn refuse_for_egress(&mut self, url: &str, proxy_or_label: Option<&str>) {
         self.refuse_for_egress_and_family(url, proxy_or_label, None);
     }
 
     /// The replay to `url` on `(proxy_or_label, ip_family)` was refused: its
-    /// clearance for that `(egress, ip_family)` is dropped and only
-    /// `(host, egress, ip_family)` is rested (#69, #135).
+    /// clearance for that `(egress, ip_family)` is dropped, and the refusal
+    /// counts against `(host, egress, ip_family)` only (#69, #135).
     pub(crate) fn refuse_for_egress_and_family(
         &mut self,
         url: &str,
@@ -693,12 +704,14 @@ impl ClearanceStore {
         if let Some(host) = url.host_str() {
             if self.refused.len() >= MAX_CLEARANCES {
                 self.refused
-                    .retain(|_, at| at.elapsed() < REFUSED_REPLAY_TTL);
+                    .retain(|_, (_, last)| last.elapsed() < REFUSED_REPLAY_TTL);
             }
-            self.refused.insert(
-                (host.to_ascii_lowercase(), egress, ip_family),
-                Instant::now(),
-            );
+            let (times, last) = self
+                .refused
+                .entry((host.to_ascii_lowercase(), egress, ip_family))
+                .or_insert((0, Instant::now()));
+            *times += 1;
+            *last = Instant::now();
         }
     }
 
@@ -1020,7 +1033,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_clearance_refused_drops_it_and_rests_the_host() {
+    fn the_host_rests_after_three_fresh_clearances_are_refused_in_a_row() {
         let mut store = ClearanceStore::default();
         let mint = || {
             Clearance::from_cdp_cookies(
@@ -1030,14 +1043,25 @@ mod tests {
             )
             .unwrap()
         };
+        let request = HttpRequest::get("https://example.com/");
+        let mint_and_refuse = |store: &mut ClearanceStore| {
+            store.store(mint(), "https://example.com/", 0);
+            assert!(store.prepare(&request).is_some());
+            store.refuse("https://example.com/x");
+            assert_eq!(store.len(), 0);
+        };
+        mint_and_refuse(&mut store);
+        mint_and_refuse(&mut store);
+        // One that works starts the count again.
         store.store(mint(), "https://example.com/", 0);
+        store.confirm("https://example.com/");
         store.refuse("https://example.com/x");
-        assert_eq!(store.len(), 0);
+        for _ in 0..3 {
+            mint_and_refuse(&mut store);
+        }
         // A fresh clearance is kept, but the host is not replayed for a while.
         store.store(mint(), "https://example.com/", 0);
-        assert!(store
-            .prepare(&HttpRequest::get("https://example.com/"))
-            .is_none());
+        assert!(store.prepare(&request).is_none());
     }
 
     #[test]
@@ -1131,7 +1155,7 @@ mod tests {
             .prepare_for_egress(&req, Some("http://proxy-c.example:8080"))
             .is_none());
 
-        // Refusing proxy A rests only (example.com, proxy-a) and leaves proxy B intact.
+        // Refusing proxy A drops only (example.com, proxy-a) and leaves proxy B intact.
         store.refuse_for_egress(
             "https://example.com/next",
             Some("http://proxy-a.example:8080"),
@@ -1183,7 +1207,7 @@ mod tests {
             .0;
         assert_eq!(prep_v6.headers["Cookie"], "cf_clearance=token-ipv6");
 
-        // Refusing IPv4 rests only (example.com, direct, ipv4) and keeps IPv6 intact.
+        // Refusing IPv4 drops only (example.com, direct, ipv4) and keeps IPv6 intact.
         store.refuse_for_egress_and_family("https://example.com/page", None, Some(IpFamily::Ipv4));
         assert_eq!(store.len(), 1);
         assert!(store
