@@ -237,8 +237,18 @@ pub(super) fn extract_tar_gz(
     extract_tar_gz_reader(archive, destination, limit)
 }
 
+/// How long `smoke` keeps retrying an executable that is still busy.
+const SMOKE_BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// `obscura --version`, which must succeed before the build is activated.
+///
+/// The executable was just written by this process. Another thread that
+/// spawns a child at that moment (auto-install runs inside the MCP server and
+/// daemon) can carry the write descriptor into the child until its `exec`,
+/// and Linux refuses to run a file open for writing with `ETXTBSY`. That
+/// state ends by itself, so it is retried; any other error is final.
 fn smoke(executable: &Path) -> Result<String, Failure> {
+    let started = std::time::Instant::now();
     let unusable = |reason: String| {
         let missing = missing_libraries(executable);
         let libraries = if missing.is_empty() {
@@ -252,15 +262,34 @@ fn smoke(executable: &Path) -> Result<String, Failure> {
             "Nothing was installed. The Linux build needs glibc 2.35 or newer",
         )
     };
-    let output = std::process::Command::new(executable)
-        .arg("--version")
-        .output()
-        .map_err(|e| unusable(e.to_string()))?;
+    let output = loop {
+        match std::process::Command::new(executable)
+            .arg("--version")
+            .output()
+        {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < SMOKE_BUSY_WAIT =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => {
+                return Err(unusable(format!(
+                    "{e} (errno {}, after {:?})",
+                    e.raw_os_error()
+                        .map_or_else(|| "none".to_owned(), |n| n.to_string()),
+                    started.elapsed()
+                )))
+            }
+            Ok(output) => break output,
+        }
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(unusable(format!(
-            "`--version` {} {}",
+            "`--version` {} after {:?}: {}",
             output.status,
+            started.elapsed(),
             stderr.lines().next().unwrap_or_default()
         )));
     }
@@ -855,7 +884,8 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// One test, so no other thread forks while a script is being written.
+    /// Other tests in this binary spawn children while the script is being
+    /// written; `smoke` waits out the resulting `ETXTBSY`.
     #[cfg(unix)]
     #[test]
     fn only_a_build_that_runs_replaces_the_installation() {
