@@ -6,7 +6,6 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use rustscrapling_daemon::{
     DaemonClient, FetchRequest as DaemonFetchRequest, FetchTier as DaemonTier,
 };
-use rustscrapling_dom::html5_backend::{parse_html as parse_html5, Html5Options};
 use rustscrapling_extract::{
     classify_source, extract_dom, extract_pdf_page, extract_primary_links_from_dom,
     extract_with_provenance, is_pdf, provenance_from_extracted_page, sha256_digest, ExtractOptions,
@@ -441,7 +440,7 @@ pub(super) async fn fetch_one_timed(
         published_at,
         modified_at,
         headings,
-    ) = match parse_html5(&html, &Html5Options::default()) {
+    ) = match rustscrapling_extract::parse_page(&html) {
         Ok(dom) => {
             let (outbound, cands) = extract_primary_links_from_dom(&dom, &doc.source_url);
             let inline = super::citations::extract_inline_links_from_dom(&dom, &doc.source_url);

@@ -20,6 +20,7 @@ pub mod page_type;
 pub mod pdf;
 pub mod provenance;
 mod rank;
+pub mod react_stream;
 mod sanitize;
 pub mod source_tier;
 pub mod structured;
@@ -74,6 +75,7 @@ pub use provenance::{
     ProvenanceBlock, ProvenanceDocument, ProvenanceMeta,
 };
 pub use rank::{rank_paragraphs, RankedParagraph};
+pub use react_stream::parse_page;
 pub use source_tier::{
     classify_source, classify_url_tier, extract_primary_links, extract_primary_links_from_dom,
     format_md_tier_tag, PrimaryLinkCandidate, SourceClassificationInput, SourceSignal, SourceTier,
@@ -90,7 +92,6 @@ pub use warc::{
     WarcRecord, WarcWriter,
 };
 
-use rustscrapling_dom::html5_backend::{parse_html, Html5Options};
 use rustscrapling_dom::{Dom, NodeId, NodeKind};
 use serde::Serialize;
 
@@ -121,7 +122,7 @@ pub struct ExtractedPage {
 
 /// Extract from raw HTML using the default HTML5 parser.
 pub fn extract(html: &str, options: ExtractOptions<'_>) -> Result<ExtractedPage, String> {
-    let dom = parse_html(html, &Html5Options::default())?;
+    let dom = parse_page(html)?;
     extract_dom(&dom, options)
 }
 
@@ -131,7 +132,7 @@ pub fn extract_adaptive(
     html: &str,
     options: ExtractOptions<'_>,
 ) -> Result<AdaptiveExtractedPage, String> {
-    let dom = parse_html(html, &Html5Options::default())?;
+    let dom = parse_page(html)?;
     extract_dom_adaptive(&dom, options)
 }
 
@@ -324,7 +325,7 @@ pub fn extract_dom_adaptive(
 
 /// Convert the main article content to Markdown, omitting page chrome.
 pub fn markdown(html: &str) -> Result<String, String> {
-    let dom = parse_html(html, &Html5Options::default())?;
+    let dom = parse_page(html)?;
     let (mut excluded, scan) = sanitize::Exclusions::new_with_scan(&dom);
     let selection = select_content_node(&dom, &excluded, &scan);
     let mut root = selection.root.unwrap_or(dom.root);
@@ -368,7 +369,7 @@ pub fn extract_with_structured(
     html: &str,
     options: ExtractOptions<'_>,
 ) -> Result<ExtractedPage, String> {
-    let dom = parse_html(html, &Html5Options::default())?;
+    let dom = parse_page(html)?;
     let mut page = extract_dom_with_structured(&dom, options)?;
     let feed_items = dual_path::extract_feed_items(html);
     if !feed_items.is_empty() {

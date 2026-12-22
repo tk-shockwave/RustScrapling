@@ -20,8 +20,8 @@ use encoding_rs::{Encoding, UTF_8};
 use regex::Regex;
 use rustscrapling_dom::html5_backend::{parse_html, Html5Options};
 use rustscrapling_extract::{
-    detect_binary_info, extract, extract_pdf_page, is_pdf, BinaryInfo, ExtractOptions,
-    ExtractedPage, PdfError, PdfExtractOptions,
+    detect_binary_info, extract, extract_pdf_page, is_pdf, react_stream::has_pending_boundary,
+    BinaryInfo, ExtractOptions, ExtractedPage, PdfError, PdfExtractOptions,
 };
 use rustscrapling_http::HttpResponse;
 use std::borrow::Cow;
@@ -507,12 +507,14 @@ impl<'a> ContentInput<'a> {
                 )
                 .with_status(self.status));
             }
+            let pending_boundary = !self.browser_dom() && has_pending_boundary(source);
             // Fast path for `defect()` (`!need_extracted`): when the page has
             // rich non-chrome visible prose (>= 120 chars outside nav/header/
             // footer/aside/script/style) and no login-wall signal, HTML5
             // readability extraction is guaranteed to succeed with non-empty
             // output and no thin-browser defect.
             if !need_extracted
+                && !pending_boundary
                 && collapsed_too_long
                 && !crate::login_wall::is_login_url(self.url)
                 && !crate::login_wall::has_password_input_fast(source)
@@ -543,6 +545,14 @@ impl<'a> ContentInput<'a> {
                 && !self.allows_empty_body(html)
             {
                 return Err(self.failure(FetchErrorKind::Empty, "Source has no usable content"));
+            }
+            // React left the main part of the page to a later stream or to the
+            // browser, so what was read is its fallback (`Loading...`, #513).
+            if pending_boundary && page.stats.extracted_chars < MIN_BROWSER_SCRIPTED_TEXT {
+                return Err(self.failure(
+                    FetchErrorKind::NeedsRendering,
+                    "Source still waits for its streamed content",
+                ));
             }
             if let Some(err) = self.thin_scripted_browser_defect(source, page.stats.page_chars) {
                 return Err(err);
