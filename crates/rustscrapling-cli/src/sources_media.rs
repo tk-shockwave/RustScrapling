@@ -1387,7 +1387,7 @@ mod tests {
     }
 
     #[test]
-    fn podcast_parallel_chapters_and_transcript_fetch_saves_roundtrip() {
+    fn podcast_chapters_and_transcript_are_fetched_in_parallel() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
@@ -1416,6 +1416,12 @@ mod tests {
                 </rss>"#
             );
             let rss_for_server = rss.clone();
+            // Each file is answered once the other has been asked for, so a
+            // sequential fetch never gets the chapters, retries included.
+            let asked = std::sync::Arc::new((
+                tokio::sync::Notify::new(),
+                tokio::sync::Notify::new(),
+            ));
 
             let server = tokio::spawn(async move {
                 loop {
@@ -1423,6 +1429,7 @@ mod tests {
                         break;
                     };
                     let rss_body = rss_for_server.clone();
+                    let asked = asked.clone();
                     tokio::spawn(async move {
                         let mut buf = [0u8; 2048];
                         let n = sock.read(&mut buf).await.unwrap_or(0);
@@ -1435,7 +1442,8 @@ mod tests {
                             );
                             let _ = sock.write_all(resp.as_bytes()).await;
                         } else if req.contains("/chapters.json") {
-                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            asked.0.notify_one();
+                            asked.1.notified().await;
                             let body = r#"{"version":"1.2.0","chapters":[{"startTime":0,"title":"Intro"},{"startTime":60,"title":"Main"}]}"#;
                             let resp = format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1444,7 +1452,8 @@ mod tests {
                             );
                             let _ = sock.write_all(resp.as_bytes()).await;
                         } else {
-                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            asked.1.notify_one();
+                            asked.0.notified().await;
                             let body = "WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nHello parallel podcast world.\n";
                             let resp = format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: text/vtt\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1459,7 +1468,7 @@ mod tests {
 
             let client = HttpClient::new(HttpOptions {
                 direct: true,
-                timeout: Duration::from_secs(5),
+                timeout: Duration::from_secs(30),
                 ..Default::default()
             })
             .unwrap();
@@ -1468,21 +1477,12 @@ mod tests {
                 .await
                 .expect("feed fetch should succeed");
 
-            let t0 = Instant::now();
             let (doc, _page) =
                 extract_media_from_response(&client, &resp, None, &["en".to_owned()], None)
                     .await
                     .expect("parallel podcast fetch should succeed");
-            let elapsed_ms = t0.elapsed().as_millis();
             assert_eq!(doc["media"]["chapters"].as_array().unwrap().len(), 2);
             assert_eq!(doc["media"]["cues"].as_array().unwrap().len(), 1);
-            assert!(
-                elapsed_ms < 220,
-                "tokio::join! parallel chapters+transcript should finish in <220ms (vs >=240ms sequential), took {elapsed_ms}ms"
-            );
-            eprintln!(
-                "[LB2-05 PROOF] Podcast chapters+transcript parallel tokio::join!={elapsed_ms}ms (vs >=240ms sequential)"
-            );
             server.abort();
         });
     }
