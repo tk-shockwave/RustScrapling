@@ -50,7 +50,10 @@ same hot files. Every PR must follow these rules:
   Run `scripts/setup-git.sh` once per clone so merges regenerate them.
 - **Run `scripts/pre_pr.sh` before opening the PR** when you have a shell
   (it runs cargo through `scripts/cargo-safe`, which enforces the memory
-  limit on this PC). Agents without a shell (for example GitHub MCP only)
+  limit on this PC). On a PC that must not build locally, run
+  `git config rustscrapling.cargoRunner modal` once: `pre_pr.sh` and
+  `train.sh` then run everything except `fmt` on Modal, in a container that
+  matches the CI `linux` job. Agents without a shell (for example GitHub MCP only)
   must say so in the PR and rely on CI.
 - **List the hot files you touched** in the PR template. Hot files are
   `crates/rustscrapling-fetch/src/lib.rs`, `crates/rustscrapling-fetch/src/learning.rs`,

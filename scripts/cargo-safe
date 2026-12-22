@@ -15,7 +15,12 @@
 #   常駐サーバー（SCCACHE_SERVER_PORT、既定 4226）を使う。
 #   mold があればリンカに使う。どちらもなければ素の cargo で動く。
 #
+# 重い cargo を手元で動かさない PC では、次の設定で fmt 以外を Modal
+# （scripts/modal_cargo.py）に回す。設定は全 worktree で共有される。
+#   git config rustscrapling.cargoRunner modal
+#
 # 環境変数で変えられるもの:
+#   CARGO_SAFE_RUNNER=local|modal（上の git config より優先）、
 #   CARGO_SAFE_MEM（既定 12G）、CARGO_SAFE_TIMEOUT（秒、既定 3600）、
 #   CARGO_SAFE_JOBS（既定 4）、CARGO_SAFE_NO_SCCACHE=1、CARGO_SAFE_NO_MOLD=1、
 #   SCCACHE_SERVER_PORT（既定 4226）
@@ -83,6 +88,18 @@ if [ "${1:-}" = "gc" ]; then
   fi
   exit 0
 fi
+
+runner="${CARGO_SAFE_RUNNER:-$(git config --get rustscrapling.cargoRunner 2>/dev/null || echo local)}"
+case "$runner" in
+  local) ;;
+  modal)
+    if [ "${1:-}" != fmt ]; then
+      python="${MODAL_PYTHON:-$HOME/.local/share/uv/tools/modal/bin/python}"
+      [ -x "$python" ] || { echo "cargo-safe: modal の入った Python がありません: $python（MODAL_PYTHON で指定できます）" >&2; exit 127; }
+      exec "$python" "$(dirname "${BASH_SOURCE[0]}")/modal_cargo.py" -- "$@"
+    fi ;;
+  *) echo "cargo-safe: 不明な実行先: $runner（local か modal）" >&2; exit 2 ;;
+esac
 
 root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 name="$(basename "$root")"
