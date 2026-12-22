@@ -569,6 +569,8 @@ def collect_via_mcp(
                 raise RuntimeError(
                     f"browser_fetch failed: {(fetched.get('result') or {}).get('content')}"
                 )
+            # The probe sets its globals in the page's own world; an isolated
+            # world (the tool's default) never sees them.
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 ready = _extract_eval_json(
@@ -577,6 +579,7 @@ def collect_via_mcp(
                         {
                             "session_id": session_id,
                             "expression": "Boolean(window.__FINGERPRINT_READY__)",
+                            "isolated_context": False,
                         },
                         timeout=20,
                     )
@@ -588,6 +591,7 @@ def collect_via_mcp(
                             {
                                 "session_id": session_id,
                                 "expression": "window.__FINGERPRINT_REPORT__",
+                                "isolated_context": False,
                             },
                             timeout=20,
                         )
