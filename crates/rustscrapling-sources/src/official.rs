@@ -26,7 +26,7 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest};
 use serde_json::{json, Value};
 use url::Url;
 
-use crate::sources_common::{
+use crate::common::{
     build_passthrough_request_options, classify_status_kind, decode_response_text,
     resolve_base_url, typed_error as official_error, PassthroughRequestOpts, SourceErrorKind,
 };

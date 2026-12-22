@@ -10,7 +10,6 @@ mod fetch;
 pub(crate) mod fusion;
 pub(crate) mod query_expand;
 pub(crate) mod runner;
-mod search_builtin;
 mod url_select;
 
 #[cfg(test)]
@@ -21,15 +20,16 @@ use std::path::PathBuf;
 use clap::{Args, ValueEnum};
 
 pub use runner::run;
-pub use search_builtin::{
+pub(crate) use rustscrapling_sources::search::{
     build_search_endpoint_url, parse_provider_json, search_builtin_engines, BuiltinEngineSpec,
-    CommandSearchProvider, SearchAttempt, SearchAttemptOutcome, SearchHit, SearchMetadata,
-    SearchProvider, DEFAULT_SEARCH_PROVIDER_TIMEOUT, DEFAULT_SEARCH_QUORUM_GRACE,
+    CommandSearchProvider, SearchAttempt, SearchAttemptOutcome, SearchEngineChoice, SearchHit,
+    SearchMetadata, SearchProvider, DEFAULT_SEARCH_PROVIDER_TIMEOUT, DEFAULT_SEARCH_QUORUM_GRACE,
 };
-pub use url_select::canonicalize_url;
 
 pub(crate) use fetch::{format_provider_http_error, format_provider_status_error};
-pub(crate) use url_select::{extract_host_slice_fast, host_from_canonical, host_of_url};
+pub(crate) use url_select::{
+    canonicalize_url, extract_host_slice_fast, host_from_canonical, host_of_url,
+};
 
 #[cfg(test)]
 use fetch::*;
@@ -42,7 +42,7 @@ use rustscrapling_fetch::{FetchOptions, Fetcher};
 #[cfg(test)]
 use rustscrapling_http::{HttpClient, HttpOptions};
 #[cfg(test)]
-use search_builtin::*;
+use rustscrapling_sources::search::*;
 #[cfg(test)]
 use std::collections::{HashMap, HashSet};
 #[cfg(test)]
@@ -80,136 +80,6 @@ pub enum ResearchTier {
     Http,
     #[default]
     Auto,
-}
-
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, ValueEnum)]
-pub enum SearchEngineChoice {
-    /// Try built-in keyless web engines in order (ddg -> mojeek -> bing).
-    #[default]
-    Auto,
-    /// Multi-engine swarm: concurrent Web + Academic & Primary Knowledge legs
-    /// (ddg, mojeek, bing, arxiv, openalex, crossref, wikipedia, hn).
-    Swarm,
-    /// Academic & Primary Knowledge legs only (arxiv, openalex, crossref, wikipedia, hn).
-    Academic,
-    /// DuckDuckGo HTML endpoint.
-    Ddg,
-    /// Mojeek HTML endpoint.
-    Mojeek,
-    /// Bing HTML endpoint.
-    Bing,
-    /// arXiv Atom API (keyless).
-    Arxiv,
-    /// OpenAlex Works API (keyless).
-    Openalex,
-    /// CrossRef Works API (keyless).
-    Crossref,
-    /// Wikipedia OpenSearch/REST API (keyless).
-    Wikipedia,
-    /// Hacker News Algolia API (keyless).
-    Hn,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum BuiltinSearchEngine {
-    Ddg,
-    Mojeek,
-    Bing,
-    Arxiv,
-    OpenAlex,
-    CrossRef,
-    Wikipedia,
-    HackerNews,
-}
-
-impl BuiltinSearchEngine {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Ddg => "ddg",
-            Self::Mojeek => "mojeek",
-            Self::Bing => "bing",
-            Self::Arxiv => "arxiv",
-            Self::OpenAlex => "openalex",
-            Self::CrossRef => "crossref",
-            Self::Wikipedia => "wikipedia",
-            Self::HackerNews => "hn",
-        }
-    }
-
-    pub fn default_endpoint(&self) -> &'static str {
-        match self {
-            Self::Ddg => "https://html.duckduckgo.com/html/",
-            Self::Mojeek => "https://www.mojeek.com/search",
-            Self::Bing => "https://www.bing.com/search",
-            Self::Arxiv => "https://export.arxiv.org/api/query",
-            Self::OpenAlex => "https://api.openalex.org/works",
-            Self::CrossRef => "https://api.crossref.org/works",
-            Self::Wikipedia => "https://en.wikipedia.org/w/api.php",
-            Self::HackerNews => "https://hn.algolia.com/api/v1/search",
-        }
-    }
-
-    /// Returns `true` for structured Academic / Primary Knowledge API legs.
-    pub fn is_knowledge_leg(&self) -> bool {
-        matches!(
-            self,
-            Self::Arxiv | Self::OpenAlex | Self::CrossRef | Self::Wikipedia | Self::HackerNews
-        )
-    }
-
-    fn override_env_var(&self) -> &'static str {
-        match self {
-            Self::Ddg => "RUSTSCRAPLING_BUILTIN_SEARCH_DDG_URL",
-            Self::Mojeek => "RUSTSCRAPLING_BUILTIN_SEARCH_MOJEEK_URL",
-            Self::Bing => "RUSTSCRAPLING_BUILTIN_SEARCH_BING_URL",
-            Self::Arxiv => "RUSTSCRAPLING_BUILTIN_SEARCH_ARXIV_URL",
-            Self::OpenAlex => "RUSTSCRAPLING_BUILTIN_SEARCH_OPENALEX_URL",
-            Self::CrossRef => "RUSTSCRAPLING_BUILTIN_SEARCH_CROSSREF_URL",
-            Self::Wikipedia => "RUSTSCRAPLING_BUILTIN_SEARCH_WIKIPEDIA_URL",
-            Self::HackerNews => "RUSTSCRAPLING_BUILTIN_SEARCH_HN_URL",
-        }
-    }
-}
-
-impl SearchEngineChoice {
-    pub fn engines(&self) -> Vec<BuiltinSearchEngine> {
-        match self {
-            Self::Auto => vec![
-                BuiltinSearchEngine::Ddg,
-                BuiltinSearchEngine::Mojeek,
-                BuiltinSearchEngine::Bing,
-            ],
-            Self::Swarm => vec![
-                BuiltinSearchEngine::Arxiv,
-                BuiltinSearchEngine::OpenAlex,
-                BuiltinSearchEngine::CrossRef,
-                BuiltinSearchEngine::Wikipedia,
-                BuiltinSearchEngine::HackerNews,
-                BuiltinSearchEngine::Ddg,
-                BuiltinSearchEngine::Mojeek,
-                BuiltinSearchEngine::Bing,
-            ],
-            Self::Academic => vec![
-                BuiltinSearchEngine::Arxiv,
-                BuiltinSearchEngine::OpenAlex,
-                BuiltinSearchEngine::CrossRef,
-                BuiltinSearchEngine::Wikipedia,
-                BuiltinSearchEngine::HackerNews,
-            ],
-            Self::Ddg => vec![BuiltinSearchEngine::Ddg],
-            Self::Mojeek => vec![BuiltinSearchEngine::Mojeek],
-            Self::Bing => vec![BuiltinSearchEngine::Bing],
-            Self::Arxiv => vec![BuiltinSearchEngine::Arxiv],
-            Self::Openalex => vec![BuiltinSearchEngine::OpenAlex],
-            Self::Crossref => vec![BuiltinSearchEngine::CrossRef],
-            Self::Wikipedia => vec![BuiltinSearchEngine::Wikipedia],
-            Self::Hn => vec![BuiltinSearchEngine::HackerNews],
-        }
-    }
-
-    pub fn is_swarm_mode(&self) -> bool {
-        matches!(self, Self::Swarm | Self::Academic)
-    }
 }
 
 #[derive(Args, Debug, Clone)]

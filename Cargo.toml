@@ -10,6 +10,7 @@ members = [
   "crates/rustscrapling-fetch",
   "crates/rustscrapling-spider",
   "crates/rustscrapling-request",
+  "crates/rustscrapling-sources",
   "crates/rustscrapling-daemon",
   "crates/rustscrapling-mcp",
   "crates/rustscrapling-cli",

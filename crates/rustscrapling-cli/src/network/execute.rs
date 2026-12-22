@@ -145,7 +145,7 @@ fn execute_request_inner(
         vault_auth.as_ref().and_then(|va| va.persona.as_deref()),
     )?;
     let fingerprint = resolve_fingerprint_with_persona(options, persona.as_ref().map(|(p, _)| p));
-    if method == "GET" && crate::sources_media::is_youtube_target(target) {
+    if method == "GET" && rustscrapling_sources::media::is_youtube_target(target) {
         return fetch_youtube_media_fast_path(target, options);
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -391,7 +391,7 @@ fn execute_request_inner(
         va.redact_response_headers(&mut response.headers);
         va.redact_bytes(&mut response.body);
     }
-    if method == "GET" && crate::sources_media::is_media_http_response(&response) {
+    if method == "GET" && rustscrapling_sources::media::is_media_http_response(&response) {
         return upgrade_media_http_response(&response, options);
     }
     let fetch_ms = fetch_started.elapsed().as_millis() as u64;
@@ -1853,7 +1853,7 @@ fn execute_tier_inner(
     )?;
     let fingerprint = resolve_fingerprint_with_persona(options, persona.as_ref().map(|(p, _)| p));
     if matches!(tier, FetchTier::Auto | FetchTier::Http)
-        && crate::sources_media::is_youtube_target(target)
+        && rustscrapling_sources::media::is_youtube_target(target)
     {
         return fetch_youtube_media_fast_path(target, options);
     }
@@ -2685,7 +2685,7 @@ fn execute_tier_inner(
         ip_family_failed_over: false,
     };
     if matches!(tier, FetchTier::Auto | FetchTier::Http)
-        && crate::sources_media::is_media_http_response(&proxy)
+        && rustscrapling_sources::media::is_media_http_response(&proxy)
     {
         return upgrade_media_http_response(&proxy, options);
     }

@@ -12,7 +12,7 @@ use super::http_and_nitter::*;
 use super::parsers::*;
 use super::yahoo_realtime::*;
 use super::*;
-use crate::sources_common::{
+use crate::common::{
     atomic_write_bytes, global_mirror_breaker, now_unix_secs as now_epoch_secs, typed_error,
     SourceErrorKind,
 };
@@ -760,7 +760,7 @@ fn status_cache_path(cfg: &XConfig) -> Option<PathBuf> {
     Some(parent.join("x_status_cache.json"))
 }
 
-pub(crate) fn load_status_cache(path: &Path, now: u64) -> BTreeMap<String, (u64, XPost)> {
+pub fn load_status_cache(path: &Path, now: u64) -> BTreeMap<String, (u64, XPost)> {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return BTreeMap::new();
     };
@@ -838,7 +838,7 @@ fn xpost_from_cache_json(v: &Value) -> Option<XPost> {
     })
 }
 
-pub(crate) fn save_status_cache(path: &Path, mut cache: BTreeMap<String, (u64, XPost)>) {
+pub fn save_status_cache(path: &Path, mut cache: BTreeMap<String, (u64, XPost)>) {
     if cache.len() > STATUS_CACHE_MAX_ENTRIES {
         let mut by_age: Vec<(u64, String)> =
             cache.iter().map(|(k, (ts, _))| (*ts, k.clone())).collect();

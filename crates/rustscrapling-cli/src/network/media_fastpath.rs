@@ -37,7 +37,7 @@ pub(super) fn fetch_youtube_media_fast_path(
         .block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(options.timeout),
-                crate::sources_media::fetch_youtube_document(
+                rustscrapling_sources::media::fetch_youtube_document(
                     &client,
                     target,
                     &langs,
@@ -86,7 +86,7 @@ pub(super) fn upgrade_media_http_response(
         .block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(options.timeout),
-                crate::sources_media::extract_media_from_response(
+                rustscrapling_sources::media::extract_media_from_response(
                     &client,
                     response,
                     None,

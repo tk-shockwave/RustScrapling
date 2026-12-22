@@ -349,7 +349,6 @@ fn all_channels_failed_classifies_direct_429_plus_blocked_mirrors_as_blocked() {
     assert!(action.contains("--provider-url"));
     assert!(action.contains("arctic_shift"));
     assert!(action.contains("authenticated browser"));
-    assert_eq!(crate::error_meta::exit_code_for_kind("blocked"), 4);
 }
 
 #[test]
@@ -517,7 +516,7 @@ fn reddit_circuit_breaker_skips_a_rate_limited_primary() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    use crate::sources_common::{CircuitBreakerConfig, MirrorCircuitBreaker};
+    use crate::common::{CircuitBreakerConfig, MirrorCircuitBreaker};
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

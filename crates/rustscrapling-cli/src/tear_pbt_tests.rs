@@ -20,12 +20,12 @@ use url::Url;
 use crate::error_meta::{
     exit_code_for_kind, EXIT_BLOCKED, EXIT_CONTENT_INSUFFICIENT, EXIT_TRANSIENT,
 };
-use crate::sources_common::{
+use rustscrapling_sources::common::{
     classify_status_kind, escape_untrusted_markers, is_loopback_host, sanitize_and_wrap_untrusted,
     strip_control_chars, typed_ladder_error, validate_base_url, validate_redirect_target,
     SourceErrorKind, RAW_END_PREFIX, RAW_START_PREFIX, UNTRUSTED_END_MARKER,
 };
-use crate::sources_x::ChannelFailureKind;
+use rustscrapling_sources::x::ChannelFailureKind;
 
 // ---------------------------------------------------------------------------
 // 1. Untrusted Content Sanitization & Boundary Wrapper Invariants
@@ -856,7 +856,7 @@ fn tear_pbt_mbt_mirror_ladder_demotion_ttl_and_empty_classification_invariants()
 fn tear_pbt_broad_local_queries_deduplicated_and_preserve_exclusions() {
     use std::collections::HashSet;
 
-    use crate::sources_x::commands::build_broad_local_queries;
+    use rustscrapling_sources::x::commands::build_broad_local_queries;
 
     let word_gen = gen::string()
         .charset(Charset::Alphanumeric)
@@ -904,8 +904,8 @@ fn tear_pbt_broad_local_queries_deduplicated_and_preserve_exclusions() {
 
 #[test]
 fn tear_pbt_status_cache_enforces_ttl_expiration_and_eviction_cap() {
-    use crate::sources_x::commands::{load_status_cache, save_status_cache};
-    use crate::sources_x::XPost;
+    use rustscrapling_sources::x::commands::{load_status_cache, save_status_cache};
+    use rustscrapling_sources::x::XPost;
 
     let entry_gen = gen::tuple((gen::u64_range(1..=10_000_000), gen::u64_range(0..=3_600)));
 

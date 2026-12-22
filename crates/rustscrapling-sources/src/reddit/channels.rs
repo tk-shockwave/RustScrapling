@@ -7,7 +7,7 @@ use super::fetchers::*;
 use super::http_and_health::*;
 use super::render_and_cache::*;
 use super::*;
-use crate::sources_common::{global_mirror_breaker, MirrorCircuitBreaker};
+use crate::common::{global_mirror_breaker, MirrorCircuitBreaker};
 
 // ---------------------------------------------------------------------------
 // Circuit-Breaker-Aware Hedged Parallel Racing Helper
@@ -1496,7 +1496,7 @@ pub(super) async fn run_post_with_breaker(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources_common::CircuitBreakerConfig;
+    use crate::common::CircuitBreakerConfig;
 
     #[tokio::test]
     async fn the_secondary_wins_while_the_primary_never_answers() {

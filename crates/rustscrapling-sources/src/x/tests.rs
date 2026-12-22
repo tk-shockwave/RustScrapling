@@ -1804,7 +1804,7 @@ fn nitter_staggered_racing_and_circuit_breaker_bypass_dead_mirrors() {
     );
     cfg.hedge_delay_ms = 50;
     {
-        let now = crate::sources_common::now_unix_secs();
+        let now = crate::common::now_unix_secs();
         let mut cache = NitterHealthCache {
             version: 1,
             instances: BTreeMap::new(),
@@ -1958,7 +1958,7 @@ fn bench_l3_01_x_ladder() {
     );
     cfg_nitter.hedge_delay_ms = 60;
     {
-        let now = crate::sources_common::now_unix_secs();
+        let now = crate::common::now_unix_secs();
         let mut cache = NitterHealthCache {
             version: 1,
             instances: BTreeMap::new(),
@@ -2023,7 +2023,7 @@ fn bench_l3_01_x_ladder() {
         vec![m_decomp.base_url.clone()],
     );
     {
-        let now = crate::sources_common::now_unix_secs();
+        let now = crate::common::now_unix_secs();
         let mut cache = NitterHealthCache {
             version: 1,
             instances: BTreeMap::new(),

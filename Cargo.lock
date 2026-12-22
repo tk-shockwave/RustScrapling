@@ -2351,6 +2351,7 @@ dependencies = [
  "rustscrapling-mcp",
  "rustscrapling-request",
  "rustscrapling-select",
+ "rustscrapling-sources",
  "rustscrapling-spider",
  "serde_json",
  "sha2",
@@ -2502,6 +2503,23 @@ dependencies = [
  "regex",
  "rustscrapling-dom",
  "serde_json",
+]
+
+[[package]]
+name = "rustscrapling-sources"
+version = "0.3.0"
+dependencies = [
+ "clap",
+ "rustscrapling-dom",
+ "rustscrapling-extract",
+ "rustscrapling-fetch",
+ "rustscrapling-http",
+ "rustscrapling-request",
+ "rustscrapling-select",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "url",
 ]
 
 [[package]]

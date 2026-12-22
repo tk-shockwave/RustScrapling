@@ -7,6 +7,7 @@ use std::process::Command as StdCommand;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use clap::ValueEnum;
 use rustscrapling_dom::html5_backend::{parse_html as parse_html5, Html5Options};
 use rustscrapling_dom::{Dom, NodeId, NodeKind};
 use rustscrapling_fetch::ContentInput;
@@ -16,8 +17,137 @@ use serde_json::json;
 use tokio::task::JoinSet;
 use url::Url;
 
-use super::url_select::canonicalize_url;
-use super::{BuiltinSearchEngine, SearchEngineChoice};
+use crate::canonical_url::{canonicalize_url, host_from_canonical, host_of_url};
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum SearchEngineChoice {
+    /// Try built-in keyless web engines in order (ddg -> mojeek -> bing).
+    #[default]
+    Auto,
+    /// Multi-engine swarm: concurrent Web + Academic & Primary Knowledge legs
+    /// (ddg, mojeek, bing, arxiv, openalex, crossref, wikipedia, hn).
+    Swarm,
+    /// Academic & Primary Knowledge legs only (arxiv, openalex, crossref, wikipedia, hn).
+    Academic,
+    /// DuckDuckGo HTML endpoint.
+    Ddg,
+    /// Mojeek HTML endpoint.
+    Mojeek,
+    /// Bing HTML endpoint.
+    Bing,
+    /// arXiv Atom API (keyless).
+    Arxiv,
+    /// OpenAlex Works API (keyless).
+    Openalex,
+    /// CrossRef Works API (keyless).
+    Crossref,
+    /// Wikipedia OpenSearch/REST API (keyless).
+    Wikipedia,
+    /// Hacker News Algolia API (keyless).
+    Hn,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltinSearchEngine {
+    Ddg,
+    Mojeek,
+    Bing,
+    Arxiv,
+    OpenAlex,
+    CrossRef,
+    Wikipedia,
+    HackerNews,
+}
+
+impl BuiltinSearchEngine {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Ddg => "ddg",
+            Self::Mojeek => "mojeek",
+            Self::Bing => "bing",
+            Self::Arxiv => "arxiv",
+            Self::OpenAlex => "openalex",
+            Self::CrossRef => "crossref",
+            Self::Wikipedia => "wikipedia",
+            Self::HackerNews => "hn",
+        }
+    }
+
+    pub fn default_endpoint(&self) -> &'static str {
+        match self {
+            Self::Ddg => "https://html.duckduckgo.com/html/",
+            Self::Mojeek => "https://www.mojeek.com/search",
+            Self::Bing => "https://www.bing.com/search",
+            Self::Arxiv => "https://export.arxiv.org/api/query",
+            Self::OpenAlex => "https://api.openalex.org/works",
+            Self::CrossRef => "https://api.crossref.org/works",
+            Self::Wikipedia => "https://en.wikipedia.org/w/api.php",
+            Self::HackerNews => "https://hn.algolia.com/api/v1/search",
+        }
+    }
+
+    /// Returns `true` for structured Academic / Primary Knowledge API legs.
+    pub fn is_knowledge_leg(&self) -> bool {
+        matches!(
+            self,
+            Self::Arxiv | Self::OpenAlex | Self::CrossRef | Self::Wikipedia | Self::HackerNews
+        )
+    }
+
+    fn override_env_var(&self) -> &'static str {
+        match self {
+            Self::Ddg => "RUSTSCRAPLING_BUILTIN_SEARCH_DDG_URL",
+            Self::Mojeek => "RUSTSCRAPLING_BUILTIN_SEARCH_MOJEEK_URL",
+            Self::Bing => "RUSTSCRAPLING_BUILTIN_SEARCH_BING_URL",
+            Self::Arxiv => "RUSTSCRAPLING_BUILTIN_SEARCH_ARXIV_URL",
+            Self::OpenAlex => "RUSTSCRAPLING_BUILTIN_SEARCH_OPENALEX_URL",
+            Self::CrossRef => "RUSTSCRAPLING_BUILTIN_SEARCH_CROSSREF_URL",
+            Self::Wikipedia => "RUSTSCRAPLING_BUILTIN_SEARCH_WIKIPEDIA_URL",
+            Self::HackerNews => "RUSTSCRAPLING_BUILTIN_SEARCH_HN_URL",
+        }
+    }
+}
+
+impl SearchEngineChoice {
+    pub fn engines(&self) -> Vec<BuiltinSearchEngine> {
+        match self {
+            Self::Auto => vec![
+                BuiltinSearchEngine::Ddg,
+                BuiltinSearchEngine::Mojeek,
+                BuiltinSearchEngine::Bing,
+            ],
+            Self::Swarm => vec![
+                BuiltinSearchEngine::Arxiv,
+                BuiltinSearchEngine::OpenAlex,
+                BuiltinSearchEngine::CrossRef,
+                BuiltinSearchEngine::Wikipedia,
+                BuiltinSearchEngine::HackerNews,
+                BuiltinSearchEngine::Ddg,
+                BuiltinSearchEngine::Mojeek,
+                BuiltinSearchEngine::Bing,
+            ],
+            Self::Academic => vec![
+                BuiltinSearchEngine::Arxiv,
+                BuiltinSearchEngine::OpenAlex,
+                BuiltinSearchEngine::CrossRef,
+                BuiltinSearchEngine::Wikipedia,
+                BuiltinSearchEngine::HackerNews,
+            ],
+            Self::Ddg => vec![BuiltinSearchEngine::Ddg],
+            Self::Mojeek => vec![BuiltinSearchEngine::Mojeek],
+            Self::Bing => vec![BuiltinSearchEngine::Bing],
+            Self::Arxiv => vec![BuiltinSearchEngine::Arxiv],
+            Self::Openalex => vec![BuiltinSearchEngine::OpenAlex],
+            Self::Crossref => vec![BuiltinSearchEngine::CrossRef],
+            Self::Wikipedia => vec![BuiltinSearchEngine::Wikipedia],
+            Self::Hn => vec![BuiltinSearchEngine::HackerNews],
+        }
+    }
+
+    pub fn is_swarm_mode(&self) -> bool {
+        matches!(self, Self::Swarm | Self::Academic)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
@@ -689,45 +819,6 @@ pub fn parse_provider_json(raw: &str, limit: usize) -> Result<Vec<SearchHit>, St
     }
 }
 
-#[cfg(test)]
-pub(super) fn normalize_ws(s: &str) -> String {
-    if s.is_ascii() {
-        let bytes = s.as_bytes();
-        let mut out = String::with_capacity(bytes.len());
-        let mut i = 0usize;
-        while i < bytes.len() {
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            let start = i;
-            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            if start < i {
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(&s[start..i]);
-            }
-        }
-        return out;
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut in_ws = true;
-    for ch in s.chars() {
-        if ch.is_whitespace() {
-            in_ws = true;
-        } else {
-            if in_ws && !out.is_empty() {
-                out.push(' ');
-            }
-            in_ws = false;
-            out.push(ch);
-        }
-    }
-    out
-}
-
 fn push_normalized_dom_text(dom: &Dom, id: NodeId, out: &mut String, in_ws: &mut bool) {
     for &child in dom.children(id) {
         let node = dom.node(child);
@@ -758,7 +849,7 @@ fn normalize_dom_text(dom: &Dom, id: NodeId) -> String {
     out
 }
 
-pub(super) fn decode_base64url(input: &str) -> Option<String> {
+pub fn decode_base64url(input: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(input.len() * 3 / 4);
     let mut buf: u32 = 0;
     let mut bits: u8 = 0;
@@ -1428,7 +1519,7 @@ pub fn build_builtin_search_url(endpoint: &str, query: &str) -> Result<String, S
     Ok(parsed.into())
 }
 
-pub(super) fn detect_block_reason(status: u16, html: &str) -> Option<String> {
+pub fn detect_block_reason(status: u16, html: &str) -> Option<String> {
     if status == 202 {
         return Some("HTTP 202 anti-bot challenge".to_string());
     }
@@ -2918,9 +3009,9 @@ where
                 if !seen_merged.insert(canon.clone()) {
                     continue;
                 }
-                let host = super::url_select::host_from_canonical(&canon)
+                let host = host_from_canonical(&canon)
                     .map(str::to_owned)
-                    .unwrap_or_else(|| super::url_select::host_of_url(&hit.url));
+                    .unwrap_or_else(|| host_of_url(&hit.url));
                 if seen_hosts.insert(host) {
                     merged_hits.push(hit);
                     progressed = true;
@@ -2970,3 +3061,6 @@ pub async fn search_swarm_engines(
 ) -> Result<BuiltinSearchResult, BuiltinSearchError> {
     search_swarm_engines_streaming(http, specs, query, language, limit, policy, |_| {}).await
 }
+
+#[cfg(test)]
+mod tests;

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use url::Url;
 
 use super::*;
-use crate::sources_common::typed_error;
+use crate::common::typed_error;
 
 // ---------------------------------------------------------------------------
 // Input parsing (status URL / ID, handle)
@@ -170,34 +170,34 @@ pub(super) fn sanitize_post(post: &mut XPost, wrap: bool) -> usize {
         post.text = wrapped_text;
         escaped += n;
     } else {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(&mut post.text);
+        escaped += crate::common::sanitize_untrusted_in_place(&mut post.text);
     }
     if let Some(name) = post.author_name.as_mut() {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(name);
+        escaped += crate::common::sanitize_untrusted_in_place(name);
     }
     if let Some(handle) = post.author_handle.as_mut() {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(handle);
+        escaped += crate::common::sanitize_untrusted_in_place(handle);
     }
     for m in &mut post.mentions {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(m);
+        escaped += crate::common::sanitize_untrusted_in_place(m);
     }
     for h in &mut post.hashtags {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(h);
+        escaped += crate::common::sanitize_untrusted_in_place(h);
     }
     if let Some(reply_h) = post.in_reply_to_handle.as_mut() {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(reply_h);
+        escaped += crate::common::sanitize_untrusted_in_place(reply_h);
     }
     for media in &mut post.media_items {
         if let Some(alt) = media.alt_text.as_mut() {
-            escaped += crate::sources_common::sanitize_untrusted_in_place(alt);
+            escaped += crate::common::sanitize_untrusted_in_place(alt);
         }
     }
     if let Some(card) = post.card.as_mut() {
         if let Some(t) = card.title.as_mut() {
-            escaped += crate::sources_common::sanitize_untrusted_in_place(t);
+            escaped += crate::common::sanitize_untrusted_in_place(t);
         }
         if let Some(d) = card.description.as_mut() {
-            escaped += crate::sources_common::sanitize_untrusted_in_place(d);
+            escaped += crate::common::sanitize_untrusted_in_place(d);
         }
     }
     if let Some(quote) = post.quote.as_deref_mut() {
@@ -208,9 +208,9 @@ pub(super) fn sanitize_post(post: &mut XPost, wrap: bool) -> usize {
 
 pub(super) fn sanitize_profile(profile: &mut XUserProfile, wrap: bool) -> usize {
     let mut escaped = 0usize;
-    escaped += crate::sources_common::sanitize_untrusted_in_place(&mut profile.handle);
+    escaped += crate::common::sanitize_untrusted_in_place(&mut profile.handle);
     if let Some(name) = profile.name.as_mut() {
-        escaped += crate::sources_common::sanitize_untrusted_in_place(name);
+        escaped += crate::common::sanitize_untrusted_in_place(name);
     }
     if let Some(desc) = profile.description.as_mut() {
         if wrap {
@@ -219,7 +219,7 @@ pub(super) fn sanitize_profile(profile: &mut XUserProfile, wrap: bool) -> usize 
             *desc = wrapped_desc;
             escaped += n2;
         } else {
-            escaped += crate::sources_common::sanitize_untrusted_in_place(desc);
+            escaped += crate::common::sanitize_untrusted_in_place(desc);
         }
     }
     escaped
@@ -2032,8 +2032,8 @@ pub fn parse_nitter_timeline_html(html: &str, instance_base: &str) -> Vec<XPost>
 #[cfg(test)]
 mod bench_tests {
     use super::*;
-    use crate::sources_x::render::{render_markdown, render_text};
-    use crate::sources_x::yahoo_realtime::{
+    use crate::x::render::{render_markdown, render_text};
+    use crate::x::yahoo_realtime::{
         extract_next_data_json, parse_yahoo_timeline_html, parse_yahoo_trends_html,
     };
     use serde_json::json;
@@ -2631,7 +2631,7 @@ mod bench_tests {
                 "displayText": "元の投稿"
             }
         });
-        let post = crate::sources_x::yahoo_realtime::parse_yahoo_entry(&entry, "yahoo_realtime")
+        let post = crate::x::yahoo_realtime::parse_yahoo_entry(&entry, "yahoo_realtime")
             .expect("should parse yahoo entry");
         assert_eq!(post.text, "速報: RustScrapling Loop 3");
         assert_eq!(post.media_urls, vec!["https://pbs.twimg.com/media/jp1.jpg"]);

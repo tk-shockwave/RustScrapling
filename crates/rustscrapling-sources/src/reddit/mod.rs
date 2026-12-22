@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use clap::{Args, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 
-use crate::sources_common::env_non_empty;
-pub use crate::sources_common::{
+use crate::common::env_non_empty;
+pub use crate::common::{
     strip_control_chars, unix_secs_to_iso_utc, validate_redirect_target, wrap_untrusted,
 };
 

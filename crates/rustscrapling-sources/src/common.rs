@@ -1,5 +1,5 @@
-//! Shared infrastructure for `sources_x`, `sources_reddit`, `sources_social`,
-//! `sources_official`, and `sources_media` (Issue #350).
+//! Shared infrastructure for `x`, `reddit`, `social`,
+//! `official`, and `media` (Issue #350).
 //!
 //! Centralizes:
 //! - Untrusted content sanitization & boundary marker wrapping
@@ -59,7 +59,7 @@ const STRIP_CANDIDATE_BYTE: [bool; 256] = {
 
 /// Single-pass zero-allocation (when clean) control/BiDi stripper returning `Cow`.
 #[inline]
-pub(crate) fn strip_control_chars_cow(input: &str) -> Cow<'_, str> {
+pub fn strip_control_chars_cow(input: &str) -> Cow<'_, str> {
     let bytes = input.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
@@ -216,7 +216,7 @@ pub fn sanitize_marker_attr(raw: &str) -> String {
 
 /// Zero-allocation (when clean) marker escaper using `find('<')` jumps.
 #[inline]
-pub(crate) fn escape_untrusted_markers_cow(input: &str) -> (Cow<'_, str>, usize) {
+pub fn escape_untrusted_markers_cow(input: &str) -> (Cow<'_, str>, usize) {
     let bytes = input.as_bytes();
     let start_pat = RAW_START_PREFIX.as_bytes();
     let end_pat = RAW_END_PREFIX.as_bytes();
@@ -282,7 +282,7 @@ pub fn escape_untrusted_markers(input: &str) -> (String, usize) {
 
 /// Sanitize a `String` field in place with zero allocations when already clean.
 #[inline]
-pub(crate) fn sanitize_untrusted_in_place(field: &mut String) -> usize {
+pub fn sanitize_untrusted_in_place(field: &mut String) -> usize {
     let cleaned = strip_control_chars_cow(field);
     match cleaned {
         Cow::Borrowed(_) => {
@@ -397,8 +397,8 @@ pub fn validate_redirect_target(
 // ---------------------------------------------------------------------------
 
 /// Minimal options needed to construct a passthrough [`RequestOptions`] for
-/// `rustscrapling_request::emit_output` in HTTP-only source adapters (`sources_official`,
-/// `sources_media`).
+/// `rustscrapling_request::emit_output` in HTTP-only source adapters (`official`,
+/// `media`).
 pub struct PassthroughRequestOpts {
     pub format: OutputFormat,
     pub out: Option<PathBuf>,
@@ -729,7 +729,7 @@ pub fn unix_secs_to_iso_utc(secs: i64) -> String {
 
 /// Decode a single XML/HTML entity name (without leading `&` or trailing `;`).
 #[inline]
-pub(crate) fn decode_xml_entity_char(entity: &str) -> Option<char> {
+pub fn decode_xml_entity_char(entity: &str) -> Option<char> {
     match entity {
         "amp" => Some('&'),
         "lt" => Some('<'),
@@ -747,7 +747,7 @@ pub(crate) fn decode_xml_entity_char(entity: &str) -> Option<char> {
 
 /// Zero-allocation (when no `&` is present) XML/HTML entity decoder.
 #[inline]
-pub(crate) fn decode_xml_entities_cow(input: &str) -> Cow<'_, str> {
+pub fn decode_xml_entities_cow(input: &str) -> Cow<'_, str> {
     let Some(first_amp) = input.find('&') else {
         return Cow::Borrowed(input);
     };
@@ -849,7 +849,7 @@ fn find_close_xml_tag(xml: &str, tag: &str, mut pos: usize) -> Option<usize> {
 }
 
 /// Extract up to `limit` inner slices of non-self-closing `<tag ...>...</tag>` blocks.
-pub(crate) fn extract_xml_blocks_limit<'a>(xml: &'a str, tag: &str, limit: usize) -> Vec<&'a str> {
+pub fn extract_xml_blocks_limit<'a>(xml: &'a str, tag: &str, limit: usize) -> Vec<&'a str> {
     if limit == 0 {
         return Vec::new();
     }
@@ -909,7 +909,7 @@ pub fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
 /// Zero-allocation helper to extract an attribute value (`attr="..."` or `attr='...'`)
 /// as a raw slice (double-quoted match takes precedence over single-quoted).
 #[inline]
-pub(crate) fn extract_xml_attr_raw<'a>(tag_str: &'a str, attr: &str) -> Option<&'a str> {
+pub fn extract_xml_attr_raw<'a>(tag_str: &'a str, attr: &str) -> Option<&'a str> {
     let bytes = tag_str.as_bytes();
     let alen = attr.len();
     let mut single_fallback: Option<&'a str> = None;
@@ -1132,7 +1132,7 @@ pub struct ExtractedPagePost {
 }
 
 #[inline]
-pub(crate) fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
+pub fn find_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }

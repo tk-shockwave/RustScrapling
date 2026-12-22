@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use url::Url;
 
-use crate::sources_common::{
+use crate::common::{
     atomic_write_bytes, decode_response_text, now_unix_secs, typed_error, unix_secs_to_iso_utc,
     validate_base_url,
 };

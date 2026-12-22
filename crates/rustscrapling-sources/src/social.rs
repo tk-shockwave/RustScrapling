@@ -34,7 +34,7 @@ use rustscrapling_http::{HttpClient, HttpOptions, HttpRequest, HttpResponse};
 use serde_json::{json, Map, Value};
 use url::Url;
 
-use crate::sources_common::{
+use crate::common::{
     classify_status_kind, decode_response_text, decode_xml_entities, decode_xml_entities_cow,
     decode_xml_entity_char, env_non_empty, extract_structured_page_post, extract_xml_attr_raw,
     extract_xml_blocks_limit, extract_xml_tag, find_ascii_ci, is_loopback_host, resolve_base_url,
@@ -42,7 +42,7 @@ use crate::sources_common::{
     validate_redirect_target as common_validate_redirect_target, SourceErrorKind,
 };
 #[allow(unused_imports)]
-pub use crate::sources_common::{
+pub use crate::common::{
     escape_untrusted_markers, sanitize_and_wrap_untrusted, strip_control_chars,
 };
 use rustscrapling_request::policy;
@@ -1536,7 +1536,7 @@ struct BskyThreadNode<'a> {
 }
 
 fn scan_bsky_author<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<BskyAuthor<'a>, &'static str> {
     let mut out = BskyAuthor::default();
     sc.read_object(|k, sc| {
@@ -1551,7 +1551,7 @@ fn scan_bsky_author<'a>(
 }
 
 fn scan_bsky_record_body<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<BskyRecordBody<'a>, &'static str> {
     let mut out = BskyRecordBody::default();
     sc.read_object(|k, sc| {
@@ -1630,7 +1630,7 @@ fn scan_bsky_record_body<'a>(
 }
 
 fn scan_bsky_embedded_record<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<BskyEmbeddedRecord<'a>, &'static str> {
     let mut out = BskyEmbeddedRecord::default();
     sc.read_object(|k, sc| {
@@ -1672,7 +1672,7 @@ fn scan_bsky_embedded_record<'a>(
 }
 
 fn scan_bsky_embed<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<BskyEmbedView<'a>, &'static str> {
     let mut out = BskyEmbedView::default();
     sc.read_object(|k, sc| {
@@ -1910,7 +1910,7 @@ fn extract_bsky_embed_typed(
 }
 
 fn scan_bsky_post_view<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<Option<SocialItem>, &'static str> {
     let mut uri: Option<std::borrow::Cow<'a, str>> = None;
     let mut indexed_at: Option<std::borrow::Cow<'a, str>> = None;
@@ -2033,7 +2033,7 @@ fn scan_bsky_post_view<'a>(
 }
 
 fn scan_bsky_thread_node<'a>(
-    sc: &mut crate::sources_common::JsonScanner<'a>,
+    sc: &mut crate::common::JsonScanner<'a>,
 ) -> Result<BskyThreadNode<'a>, &'static str> {
     let mut node = BskyThreadNode::default();
     sc.read_object(|k, sc| {
@@ -2093,7 +2093,7 @@ fn flatten_bsky_thread_typed(
 }
 
 pub fn parse_bluesky_feed_json(body: &str) -> Result<Vec<SocialItem>, String> {
-    let mut sc = crate::sources_common::JsonScanner::new(body);
+    let mut sc = crate::common::JsonScanner::new(body);
     let mut items = Vec::new();
     sc.read_object(|k, sc| {
         if k == "feed" && sc.peek() == Some(b'[') {
@@ -2130,7 +2130,7 @@ pub fn parse_bluesky_feed_json(body: &str) -> Result<Vec<SocialItem>, String> {
 }
 
 pub fn parse_bluesky_search_json(body: &str) -> Result<Vec<SocialItem>, String> {
-    let mut sc = crate::sources_common::JsonScanner::new(body);
+    let mut sc = crate::common::JsonScanner::new(body);
     let mut items = Vec::new();
     sc.read_object(|k, sc| {
         if k == "posts" && sc.peek() == Some(b'[') {
@@ -2160,7 +2160,7 @@ pub fn parse_bluesky_search_json(body: &str) -> Result<Vec<SocialItem>, String> 
 }
 
 pub fn parse_bluesky_thread_json(body: &str) -> Result<Vec<SocialItem>, String> {
-    let mut sc = crate::sources_common::JsonScanner::new(body);
+    let mut sc = crate::common::JsonScanner::new(body);
     let mut thread: Option<BskyThreadNode<'_>> = None;
     sc.read_object(|k, sc| {
         if k == "thread" && sc.peek() == Some(b'{') {
@@ -3699,7 +3699,7 @@ pub fn parse_hatena_jsonlite(
         });
     }
 
-    let mut sc = crate::sources_common::JsonScanner::new(trimmed);
+    let mut sc = crate::common::JsonScanner::new(trimmed);
     let mut entry_title: Option<String> = None;
     let mut entry_url_opt: Option<String> = None;
     let mut url_opt: Option<String> = None;
@@ -4149,7 +4149,7 @@ pub fn parse_zenn_articles_list_json(
     base: &str,
     limit: usize,
 ) -> Result<Vec<SocialItem>, String> {
-    let mut sc = crate::sources_common::JsonScanner::new(body);
+    let mut sc = crate::common::JsonScanner::new(body);
     let base_trimmed = base.trim_end_matches('/');
     let mut items = Vec::with_capacity(limit.min(64));
 
@@ -4610,7 +4610,7 @@ async fn run_note(
 
 /// Zero-DOM streaming parser for Qiita `/api/v2/items` JSON responses.
 pub fn parse_qiita_items_json(body: &str, limit: usize) -> Result<Vec<SocialItem>, String> {
-    let mut sc = crate::sources_common::JsonScanner::new(body);
+    let mut sc = crate::common::JsonScanner::new(body);
     let mut items = Vec::with_capacity(limit.min(64));
 
     sc.read_array(|sc| {
