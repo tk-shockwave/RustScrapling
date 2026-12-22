@@ -6,6 +6,10 @@ use crate::escalate::*;
 use crate::learning::{BanditArm, BlockKind};
 use crate::*;
 
+/// How long the ladder does not open another headed window for a host whose
+/// WAF refused the last one. HTTP and the headless browser are still tried.
+const HEADED_REFUSAL_COOLDOWN: Duration = Duration::from_secs(120);
+
 impl Fetcher {
     pub async fn fetch(
         &self,
@@ -472,6 +476,18 @@ impl Fetcher {
             {
                 break;
             }
+            // A route learned as headed has tried nothing yet, so it still
+            // opens the window.
+            if choice == FetchTier::Headed
+                && first_error.is_some()
+                && self.headed_recently_refused(&request.url)
+            {
+                later_errors.push(format!(
+                    "headed tier skipped: the site refused it within the last {} s",
+                    HEADED_REFUSAL_COOLDOWN.as_secs()
+                ));
+                break;
+            }
             let remaining = overall_deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
                 return Err(overall_timeout_error(overall_budget));
@@ -759,6 +775,7 @@ impl Fetcher {
                         elapsed_ms: ms,
                     });
                     self.record_outcome(&request.url, choice, false, ms).await;
+                    self.note_headed_refusal(&request.url, choice, &error);
                     note_failure(&mut first_error, &mut later_errors, choice, error);
                     // Pre-browser playbook alternate fast-path (#85): when HTTP
                     // fails on a host with a matching playbook alternate (e.g.
@@ -839,6 +856,7 @@ impl Fetcher {
                         return Err(err);
                     }
                     self.record_outcome(&request.url, choice, false, ms).await;
+                    self.note_headed_refusal(&request.url, choice, &err);
                     note_failure(&mut first_error, &mut later_errors, choice, err);
                     if choice == FetchTier::Http
                         && self.browser.is_some()
@@ -929,6 +947,30 @@ impl Fetcher {
         }
         Err(primary_err)
     }
+
+    fn note_headed_refusal(&self, url: &str, tier: FetchTier, error: &FetchError) {
+        if tier != FetchTier::Headed || error.kind != FetchErrorKind::Blocked {
+            return;
+        }
+        let Ok(host) = domain(url) else { return };
+        let mut refusals = self
+            .headed_refusals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        refusals.retain(|_, refused| refused.elapsed() < HEADED_REFUSAL_COOLDOWN);
+        refusals.insert(host, Instant::now());
+    }
+
+    fn headed_recently_refused(&self, url: &str) -> bool {
+        domain(url).is_ok_and(|host| {
+            self.headed_refusals
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&host)
+                .is_some_and(|refused| refused.elapsed() < HEADED_REFUSAL_COOLDOWN)
+        })
+    }
+
     /// The page over HTTP with a kept multi-WAF clearance, when one applies
     /// (`None` when none does). A challenge, a refusal (403/429/WAF block) or
     /// a transport error immediately evicts the clearance. A page the browser

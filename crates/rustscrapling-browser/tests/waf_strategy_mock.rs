@@ -282,3 +282,52 @@ async fn unresolved_waf_block_page_returns_blocked_error_never_ok() {
         let _ = client.shutdown().await;
     }
 }
+
+/// A CAPTCHA that waits for a person is given one cycle; a browser check that
+/// has not reloaded the page yet keeps all of its cycles.
+#[tokio::test]
+async fn only_a_captcha_for_a_person_ends_the_wait_after_one_quiet_cycle() {
+    let fetch = |html: &'static str, clears_after_reads: usize| async move {
+        let client = spawn_mock_cdp(html, clears_after_reads).await;
+        let mut strategy = fast_strategy(WafChallengeVendor::DataDome);
+        strategy.challenge_settle_timeout_ms = 20_000;
+        strategy.max_settle_cycles = 100;
+        let started = std::time::Instant::now();
+        let result = client
+            .get_solving_waf(
+                "https://protected.example/page",
+                BrowserGetOptions {
+                    capture_network: true,
+                    capture_network_bodies: false,
+                    ..Default::default()
+                },
+                WafChallengeVendor::DataDome,
+                strategy,
+                20_000.0,
+            )
+            .await;
+        let _ = client.shutdown().await;
+        (result, started.elapsed())
+    };
+
+    let (captcha, elapsed) = fetch(
+        "<html><body><iframe src='https://geo.captcha-delivery.com/captcha/?cid=1'></iframe></body></html>",
+        usize::MAX,
+    )
+    .await;
+    assert!(
+        matches!(captcha, Err(BrowserError::Blocked(_))),
+        "{captcha:?}"
+    );
+    assert!(
+        elapsed < std::time::Duration::from_secs(6),
+        "100 cycles take 12 s, one takes 0.12 s: {elapsed:?}"
+    );
+
+    let (check, _) = fetch(
+        "<html><body><iframe src='https://geo.captcha-delivery.com/interstitial/?cid=1'></iframe></body></html>",
+        20,
+    )
+    .await;
+    assert!(check.unwrap().body.contains("Cleared content"));
+}
