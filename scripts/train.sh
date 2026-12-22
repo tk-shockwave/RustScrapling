@@ -18,7 +18,7 @@
 #   3. マージのたびに clippy（-D warnings）を通し、通らなければその PR を外して戻す。
 #   4. 最後に生成物を作り直し、fmt、clippy、試験を通す。
 #   5. 統合 PR の本文（入れた PR、外した PR と理由）を書き出す。
-# cargo は scripts/cargo-safe（メモリの上限付き）で呼ぶ。
+# cargo は scripts/cargo-safe（メモリの上限付き、設定すれば Modal）で呼ぶ。
 set -euo pipefail
 
 publish=0; name=""; base="origin/main"; tests=1; prs=()

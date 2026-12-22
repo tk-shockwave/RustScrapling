@@ -10,7 +10,8 @@ The worktree (without target/, .git and _workspace/) is uploaded, built in an
 Arch Linux container (same glibc and libxml2.so.16 as this PC, so a fetched
 binary runs here) with 16 CPUs and 32 GiB, and the cargo exit code is
 returned. Like the CI `linux` job, the container has the pinned Obscura
-(`RUSTSCRAPLING_OBSCURA_PATH`), an IPv6 loopback address and `CI=true`.
+(`RUSTSCRAPLING_OBSCURA_PATH`), a system Chrome (Arch's Chromium), an IPv6
+loopback address and `CI=true`.
 Registry and target directories live on the Modal volume
 `rustscrapling-cargo`, one target directory per worktree name, so repeated
 runs are incremental. Requires the `modal` CLI to be logged in.
@@ -58,7 +59,7 @@ else:  # inside the container: the image below is already built
 image = (
     modal.Image.from_registry("archlinux:latest")
     .run_commands(
-        "pacman -Syu --noconfirm --needed base-devel clang cmake nasm pkgconf libxml2 mold git rustup python iproute2",
+        "pacman -Syu --noconfirm --needed base-devel clang cmake nasm pkgconf libxml2 mold git rustup python iproute2 chromium",
         "rustup default stable && rustup component add clippy rustfmt",
         "pacman -Scc --noconfirm",
     )
@@ -67,10 +68,15 @@ image = (
         f"curl -fsSL -o /tmp/obscura.tar.gz https://github.com/h4ckf0r0day/obscura/releases/download/v{version}/{asset}",
         f"echo '{sha256}  /tmp/obscura.tar.gz' | sha256sum -c -",
         "tar -xzf /tmp/obscura.tar.gz -C /opt/obscura && rm /tmp/obscura.tar.gz",
-        "ln -s \"$(find /opt/obscura -type f -name obscura -perm -u+x | head -n1)\" /usr/local/bin/obscura && obscura --version",
+        # Outside PATH, as in CI: tests that unset the variable expect no Obscura.
+        "ln -sf \"$(find /opt/obscura -type f -name obscura -perm -u+x | head -n1)\" /opt/obscura.bin && /opt/obscura.bin --version",
+        # GitHub's runners have google-chrome, which the CLI tries before Obscura.
+        # Chrome refuses to run as root with its sandbox on.
+        "printf '#!/bin/sh\\nexec /usr/bin/chromium --no-sandbox \"$@\"\\n' > /usr/bin/google-chrome && chmod 755 /usr/bin/google-chrome",
+        "google-chrome --version",
     )
     .env({"PATH": "/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/bin", "CARGO_HOME": "/cache/cargo",
-          "RUSTUP_HOME": "/root/.rustup", "RUSTSCRAPLING_OBSCURA_PATH": "/usr/local/bin/obscura",
+          "RUSTUP_HOME": "/root/.rustup", "RUSTSCRAPLING_OBSCURA_PATH": "/opt/obscura.bin",
           "CI": "true"})  # as on GitHub Actions: tests that unset the path must not auto-install
     .add_local_dir(src, "/src", ignore=["target", "**/target", ".git", "**/.git", "_workspace", "node_modules"])
 )
