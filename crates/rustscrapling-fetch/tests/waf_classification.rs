@@ -381,3 +381,72 @@ async fn a_site_that_refused_two_headed_windows_is_not_shown_another_one_right_a
         .unwrap_err();
     assert!(take_headed_calls().contains(&true));
 }
+
+/// Headless Chrome reports a refusal as an error that names the WAF; the headed
+/// window is served.
+#[derive(Default)]
+struct HeadedOnlyBrowser {
+    headed_calls: Mutex<Vec<bool>>,
+}
+
+impl BrowserBackend for HeadedOnlyBrowser {
+    fn fetch<'a>(&'a self, url: &'a str, headed: bool) -> BrowserFuture<'a> {
+        Box::pin(async move {
+            self.headed_calls.lock().unwrap().push(headed);
+            if !headed {
+                return Err(FetchError::new(
+                    FetchErrorKind::Blocked,
+                    "datadome WAF challenge/block remained unresolved",
+                    "verify manually",
+                )
+                .with_optional_status(Some(403))
+                .with_waf_vendor(WafVendor::DataDome));
+            }
+            Ok(FetchResponse::new(
+                200,
+                url.to_owned(),
+                vec![("content-type".into(), "text/html".into())],
+                format!(
+                    "<html><body><p>{}</p></body></html>",
+                    "served page ".repeat(40)
+                )
+                .into(),
+                FetchTier::Headed,
+            )
+            .with_protocol("CDP"))
+        })
+    }
+
+    fn fetch_waf<'a>(
+        &'a self,
+        url: &'a str,
+        headed: bool,
+        _vendor: WafVendor,
+    ) -> BrowserFuture<'a> {
+        self.fetch(url, headed)
+    }
+}
+
+/// `auto` without a daemon runs HTTP itself and hands the ladder over at the
+/// browser tier, so the browser's refusal is the only thing that names the WAF.
+#[tokio::test]
+async fn a_waf_named_only_by_the_browser_refusal_still_opens_the_headed_window() {
+    let browser = Arc::new(HeadedOnlyBrowser::default());
+    let fetcher = Fetcher::new(
+        HttpClient::new(HttpOptions {
+            direct: true,
+            ..Default::default()
+        })
+        .unwrap(),
+        FetchOptions::default(),
+    )
+    .with_browser(browser.clone());
+
+    let page = fetcher
+        .fetch_from(HttpRequest::get("http://127.0.0.1:9/"), FetchTier::Browser)
+        .await
+        .unwrap();
+
+    assert_eq!(page.tier, FetchTier::Headed);
+    assert_eq!(*browser.headed_calls.lock().unwrap(), vec![false, true]);
+}
