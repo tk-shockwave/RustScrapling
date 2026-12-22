@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rustscrapling_http::{HttpClient, HttpOptions, Protocol};
+use rustscrapling_http::{ErrorKind, HttpClient, HttpOptions, HttpRequest, Protocol};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -156,4 +156,82 @@ async fn http3_reaches_an_ipv6_literal_destination() {
     assert_eq!(response.http_version, "HTTP/3");
     let _ = done_tx.send(());
     handle.await.unwrap();
+}
+
+/// #526: a server may answer before it has read the request body and stop the
+/// client's sending side (RFC 9114, section 4.1). The answer must arrive, and a
+/// server that stops without answering must stay a typed failure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http3_keeps_a_response_sent_before_the_request_body_was_read() {
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let pem = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(pem.path(), cert.cert.pem()).unwrap();
+    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![cert.cert.der().clone()],
+        rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into(),
+    )
+    .unwrap();
+    tls.alpn_protocols = vec![b"h3".to_vec()];
+    let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls).unwrap();
+    let config = quinn::ServerConfig::with_crypto(Arc::new(tls));
+    let endpoint = quinn::Endpoint::server(config, "127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = endpoint.local_addr().unwrap().port();
+
+    tokio::spawn(async move {
+        while let Some(incoming) = endpoint.accept().await {
+            tokio::spawn(async move {
+                let connection = h3_quinn::Connection::new(incoming.await.unwrap());
+                let mut server = h3::server::Connection::new(connection).await.unwrap();
+                let resolver = server.accept().await.unwrap().unwrap();
+                let (request, mut stream) = resolver.resolve_request().await.unwrap();
+                stream.stop_sending(h3::error::Code::H3_NO_ERROR);
+                if request.uri().path() == "/refuse" {
+                    stream
+                        .send_response(http::Response::builder().status(413).body(()).unwrap())
+                        .await
+                        .unwrap();
+                    stream
+                        .send_data(Bytes::from_static(b"too large"))
+                        .await
+                        .unwrap();
+                    stream.finish().await.unwrap();
+                } else {
+                    stream.stop_stream(h3::error::Code::H3_REQUEST_REJECTED);
+                }
+                // Keep the connection open until the client closes it.
+                let _ = server.accept().await;
+            });
+        }
+    });
+
+    let client = HttpClient::new(HttpOptions {
+        direct: true,
+        impersonate: None,
+        protocol: Protocol::Http3Only,
+        ca_bundle: Some(pem.path().to_path_buf()),
+        retries: 0,
+        http3_probe_timeout: Duration::from_secs(5),
+        ..HttpOptions::default()
+    })
+    .unwrap();
+    // Larger than the stream's flow-control window, so the client is still
+    // sending when the server stops it.
+    let post = |path: &str| {
+        let mut request = HttpRequest::new("POST", format!("https://localhost:{port}{path}"));
+        request.body = Some(vec![b'x'; 8 * 1024 * 1024]);
+        client.request(request)
+    };
+
+    let response = post("/refuse").await.expect("the early answer is kept");
+    assert_eq!(response.status, 413);
+    assert_eq!(response.body, b"too large");
+
+    let error = post("/reset").await.expect_err("no answer is a failure");
+    assert_eq!(error.kind, ErrorKind::Transport, "{error:?}");
 }
