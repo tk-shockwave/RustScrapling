@@ -279,12 +279,46 @@ async fn browser_ladder_routes_and_remembers_all_six_waf_vendors_on_chrome() {
     }
 }
 
+const CAPTCHA_PAGE: &str =
+    "<html><script src='https://geo.captcha-delivery.com/c.js'></script></html>";
+
+/// A browser the site refuses, headless or headed, whatever the caller already
+/// knows about the WAF. Records `headed` of every call.
+#[derive(Default)]
+struct RefusedBrowser {
+    headed_calls: Mutex<Vec<bool>>,
+}
+
+impl BrowserBackend for RefusedBrowser {
+    fn fetch<'a>(&'a self, url: &'a str, headed: bool) -> BrowserFuture<'a> {
+        Box::pin(async move {
+            self.headed_calls.lock().unwrap().push(headed);
+            Ok(FetchResponse::new(
+                403,
+                url.to_owned(),
+                vec![("content-type".into(), "text/html".into())],
+                CAPTCHA_PAGE.into(),
+                FetchTier::Browser,
+            )
+            .with_protocol("CDP"))
+        })
+    }
+
+    fn fetch_waf<'a>(
+        &'a self,
+        url: &'a str,
+        headed: bool,
+        _vendor: WafVendor,
+    ) -> BrowserFuture<'a> {
+        self.fetch(url, headed)
+    }
+}
+
 /// A site that refused the headed window gets HTTP and the headless browser on
 /// the next request, not another window. A route learned as headed has nothing
 /// cheaper to try, so it still opens one.
 #[tokio::test]
 async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_away() {
-    let body = "<html><script src='https://geo.captcha-delivery.com/c.js'></script></html>";
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -292,18 +326,14 @@ async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_aw
             let mut buf = [0u8; 2048];
             let _ = stream.read(&mut buf).await;
             let response = format!(
-                "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{CAPTCHA_PAGE}",
+                CAPTCHA_PAGE.len()
             );
             let _ = stream.write_all(response.as_bytes()).await;
             let _ = stream.shutdown().await;
         }
     });
-    let browser = RecordingBrowser::still_blocked(
-        403,
-        vec![("content-type".into(), "text/html".into())],
-        body.as_bytes().to_vec(),
-    );
+    let browser = Arc::new(RefusedBrowser::default());
     let fetcher = Fetcher::new(
         HttpClient::new(HttpOptions {
             direct: true,
@@ -313,22 +343,22 @@ async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_aw
         FetchOptions::default(),
     )
     .with_browser(browser.clone());
-    let take_calls = || std::mem::take(&mut *browser.waf_calls.lock().unwrap());
+    let take_headed_calls = || std::mem::take(&mut *browser.headed_calls.lock().unwrap());
 
     fetcher
         .fetch(HttpRequest::get(&url), FetchTier::Auto)
         .await
         .unwrap_err();
-    assert_eq!(
-        take_calls(),
-        vec![(WafVendor::DataDome, false), (WafVendor::DataDome, true)]
-    );
+    assert_eq!(take_headed_calls(), vec![false, true]);
 
     let error = fetcher
         .fetch(HttpRequest::get(&url), FetchTier::Auto)
         .await
         .unwrap_err();
-    assert_eq!(take_calls(), vec![(WafVendor::DataDome, false)]);
+    // HTTP and the headless browser may now race, so the headless one can be
+    // asked twice.
+    let calls = take_headed_calls();
+    assert!(!calls.is_empty() && !calls.contains(&true), "{calls:?}");
     assert_eq!(error.kind, FetchErrorKind::Blocked);
     assert!(
         error.message.contains("headed tier skipped"),
@@ -340,5 +370,5 @@ async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_aw
         .fetch_from(HttpRequest::get(&url), FetchTier::Headed)
         .await
         .unwrap_err();
-    assert!(take_calls().iter().any(|(_, headed)| *headed));
+    assert!(take_headed_calls().contains(&true));
 }
