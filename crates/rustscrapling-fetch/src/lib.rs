@@ -61,10 +61,9 @@ pub use ladder::{
 };
 pub use types::{
     auto_http_tier_budget, effective_auto_http_tier_budget, AttemptMetadata, BrowserBackend,
-    BrowserFuture, DegradedInfo, FetchAttempt, FetchAttemptKind, FetchError, FetchErrorKind,
-    FetchOptions, FetchResponse, FetchTier, PerformedAction, PerformedActionKind, TierAttempt,
-    TierAttemptTrace, AUTO_HTTP_TIER_CAP, DEADLINE_NAVIGATION, DEADLINE_OVERALL,
-    DEADLINE_TIER_HTTP,
+    BrowserFuture, FetchAttempt, FetchAttemptKind, FetchError, FetchErrorKind, FetchOptions,
+    FetchResponse, FetchTier, PerformedAction, PerformedActionKind, TierAttempt, TierAttemptTrace,
+    AUTO_HTTP_TIER_CAP, DEADLINE_NAVIGATION, DEADLINE_OVERALL, DEADLINE_TIER_HTTP,
 };
 
 pub use app_client::{
@@ -367,8 +366,8 @@ mod hedge;
 
 pub use escalate::challenge_detected;
 pub(crate) use escalate::{
-    content_metrics, content_text_len, degraded_reason_for, domain, escalatable, is_challenge,
-    note_failure, overall_timeout_error, tier_name, visible_text_len, MIN_USEFUL_TEXT,
+    content_metrics, content_text_len, domain, escalatable, is_challenge, note_failure,
+    overall_timeout_error, tier_name, visible_text_len, MIN_USEFUL_TEXT,
 };
 pub use hedge::DEFAULT_MAX_SPECULATIVE_HEDGES;
 

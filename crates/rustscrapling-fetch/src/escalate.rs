@@ -51,14 +51,6 @@ pub(crate) fn attach_warnings(response: &mut FetchResponse) {
     }
 }
 
-pub(crate) fn degraded_reason_for(error: &FetchError) -> String {
-    match error.kind {
-        FetchErrorKind::Timeout => "browser_timeout".into(),
-        FetchErrorKind::BrowserUnavailable => "browser_unavailable".into(),
-        _ => format!("browser_{}", error.kind.as_str()),
-    }
-}
-
 pub(crate) fn is_connection_refused(message: &str) -> bool {
     rustscrapling_http::is_connection_refused_message(&message.to_ascii_lowercase())
 }

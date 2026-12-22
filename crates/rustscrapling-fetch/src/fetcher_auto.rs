@@ -433,7 +433,6 @@ impl Fetcher {
         let mut last_url: Option<String> = Some(request.url.clone());
         let mut best_thin: Option<(usize, FetchResponse, FetchTier, u64)> = None;
         let mut last_html: Option<String> = None;
-        let mut degraded_reason: Option<(String, FetchTier)> = None;
         let mut tried_pre_browser_alternates = false;
         if initial == FetchTier::Http && !self.options.trust_warmup {
             if let Some(outcome) = self
@@ -475,13 +474,7 @@ impl Fetcher {
             }
             let remaining = overall_deadline.saturating_duration_since(tokio::time::Instant::now());
             if remaining.is_zero() {
-                let err = overall_timeout_error(overall_budget);
-                if let Some((_, mut response, tier, ms)) = best_thin {
-                    self.record_outcome(&request.url, tier, true, ms).await;
-                    response.tier_attempts = tier_attempts;
-                    return Ok(response);
-                }
-                return Err(err);
+                return Err(overall_timeout_error(overall_budget));
             }
             let started = Instant::now();
             let tier_result = if choice == FetchTier::Http {
@@ -621,6 +614,11 @@ impl Fetcher {
                                 deadline: None,
                                 elapsed_ms: ms,
                             });
+                            attempts.push(TierAttempt {
+                                tier: tier_name(choice).into(),
+                                ms,
+                                kind: "thin".into(),
+                            });
                             let visible = metrics.map_or(0, |(v, _)| v);
                             if !tried_pre_browser_alternates {
                                 tried_pre_browser_alternates = true;
@@ -729,9 +727,8 @@ impl Fetcher {
                     if !(200..300).contains(&response.status)
                         && error.kind != FetchErrorKind::Blocked
                     {
-                        let mut chosen = best_thin.map_or(response, |(_, thin, ..)| thin);
-                        chosen.tier_attempts = tier_attempts;
-                        return Ok(chosen);
+                        response.tier_attempts = tier_attempts;
+                        return Ok(response);
                     }
                     // A refusal stays a failure, but the next tier may still
                     // serve the page. `detect_blocks=false` keeps the old
@@ -753,18 +750,7 @@ impl Fetcher {
                             error.final_url = last_url;
                         }
                         error.attempts = attempts;
-                        return best_thin
-                            .map(|(_, mut thin, ..)| {
-                                if matches!(choice, FetchTier::Browser | FetchTier::Headed) {
-                                    thin.degraded = Some(DegradedInfo {
-                                        reason: degraded_reason_for(&error),
-                                        tier_tried: tier_name(choice).into(),
-                                    });
-                                }
-                                thin.tier_attempts = tier_attempts;
-                                thin
-                            })
-                            .ok_or(error);
+                        return Err(error);
                     }
                     tier_attempts.push(TierAttemptTrace {
                         tier: choice,
@@ -772,11 +758,6 @@ impl Fetcher {
                         deadline: error.deadline.clone(),
                         elapsed_ms: ms,
                     });
-                    if best_thin.is_some()
-                        && matches!(choice, FetchTier::Browser | FetchTier::Headed)
-                    {
-                        degraded_reason = Some((degraded_reason_for(&error), choice));
-                    }
                     self.record_outcome(&request.url, choice, false, ms).await;
                     note_failure(&mut first_error, &mut later_errors, choice, error);
                     // Pre-browser playbook alternate fast-path (#85): when HTTP
@@ -855,23 +836,7 @@ impl Fetcher {
                             err.final_url = last_url;
                         }
                         err.attempts = attempts;
-                        return best_thin
-                            .map(|(_, mut thin, ..)| {
-                                if matches!(choice, FetchTier::Browser | FetchTier::Headed) {
-                                    thin.degraded = Some(DegradedInfo {
-                                        reason: degraded_reason_for(&err),
-                                        tier_tried: tier_name(choice).into(),
-                                    });
-                                }
-                                thin.tier_attempts = tier_attempts;
-                                thin
-                            })
-                            .ok_or(err);
-                    }
-                    if best_thin.is_some()
-                        && matches!(choice, FetchTier::Browser | FetchTier::Headed)
-                    {
-                        degraded_reason = Some((degraded_reason_for(&err), choice));
+                        return Err(err);
                     }
                     self.record_outcome(&request.url, choice, false, ms).await;
                     note_failure(&mut first_error, &mut later_errors, choice, err);
@@ -902,11 +867,13 @@ impl Fetcher {
                 }
             }
         }
-        if let Some((_, mut response, tier, ms)) = best_thin {
-            // Try playbook alternates (including `<link rel="amphtml">`) when
-            // primary produced only a thin page and alternates were not already
-            // attempted before browser escalation.
+        // A thin page that runs scripts is a shell the browser was asked to
+        // render. When no tier did, it is not the page (#487): playbook
+        // alternates (including `<link rel="amphtml">`) may still serve it, and
+        // otherwise the browser's failure is the answer.
+        if let Some((_, response, ..)) = &best_thin {
             if !tried_pre_browser_alternates {
+                tried_pre_browser_alternates = true;
                 if let Ok(host) = domain(&request.url) {
                     let html_hint = String::from_utf8_lossy(&response.body).into_owned();
                     if let Some(alt) = self
@@ -924,16 +891,6 @@ impl Fetcher {
                     }
                 }
             }
-            // No later tier or alternate produced more; the thin page is still the answer.
-            if let Some((reason, tried)) = degraded_reason {
-                response.degraded = Some(DegradedInfo {
-                    reason,
-                    tier_tried: tier_name(tried).into(),
-                });
-            }
-            self.record_outcome(&request.url, tier, true, ms).await;
-            response.tier_attempts = tier_attempts;
-            return Ok(response);
         }
         if let Some(error) = first_error.as_mut() {
             if !later_errors.is_empty() {

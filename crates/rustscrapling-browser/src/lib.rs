@@ -99,6 +99,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::process::{Child, Command};
@@ -552,6 +553,8 @@ const PARK_TIMEOUT: Duration = Duration::from_millis(500);
 struct DefaultPageLease {
     page: Option<tokio::sync::OwnedMutexGuard<Option<BrowserPage>>>,
     failed: bool,
+    /// [`BrowserClient::unresponsive`], set when the tab cannot be parked.
+    unresponsive: Arc<AtomicBool>,
 }
 
 impl Drop for DefaultPageLease {
@@ -560,10 +563,13 @@ impl Drop for DefaultPageLease {
             return;
         };
         let failed = self.failed;
+        let unresponsive = Arc::clone(&self.unresponsive);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
                 if let Some(tab) = page.as_ref() {
-                    tab.park(failed).await;
+                    if !tab.park(failed).await {
+                        unresponsive.store(true, Ordering::Release);
+                    }
                 }
             });
         }
@@ -577,6 +583,10 @@ pub struct BrowserClient {
     endpoint: String,
     backend: BrowserBackend,
     default_page: Arc<Mutex<Option<BrowserPage>>>,
+    /// Set when the default tab did not answer the navigation that parks it
+    /// (D-066): the browser is still busy with the page it was asked to leave,
+    /// as Obscura is with a navigation the fetch gave up on (#487).
+    unresponsive: Arc<AtomicBool>,
     owned_child: Option<Child>,
     owned_profile: Option<PathBuf>,
     /// D-027 egress guard, when this client was launched with one. Dropping it
@@ -1043,6 +1053,7 @@ impl BrowserClient {
             endpoint,
             backend: BrowserBackend::Chrome,
             default_page: Arc::new(Mutex::new(None)),
+            unresponsive: Arc::new(AtomicBool::new(false)),
             owned_child: Some(child),
             owned_profile: profile_guard.take(),
             net_guard,
@@ -1140,6 +1151,7 @@ impl BrowserClient {
             endpoint,
             backend: BrowserBackend::Obscura,
             default_page: Arc::new(Mutex::new(None)),
+            unresponsive: Arc::new(AtomicBool::new(false)),
             owned_child: Some(child),
             owned_profile: Some(profile),
             net_guard,
@@ -1207,6 +1219,7 @@ impl BrowserClient {
             endpoint,
             backend: BrowserBackend::Lightpanda,
             default_page: Arc::new(Mutex::new(None)),
+            unresponsive: Arc::new(AtomicBool::new(false)),
             owned_child: Some(child),
             owned_profile: None,
             net_guard,
@@ -1247,6 +1260,7 @@ impl BrowserClient {
             endpoint: ws_endpoint.to_owned(),
             backend,
             default_page: Arc::new(Mutex::new(None)),
+            unresponsive: Arc::new(AtomicBool::new(false)),
             owned_child: None,
             owned_profile: None,
             net_guard: None,
@@ -1292,6 +1306,15 @@ impl BrowserClient {
     /// client can succeed any more; launch or connect a new one.
     pub fn is_disconnected(&self) -> bool {
         self.connection.is_closed()
+    }
+
+    /// Whether the browser still answers: it is connected, and its default tab
+    /// left the last fetched page when asked (D-066). Waits for that tab to be
+    /// parked first. A browser that does not answer would hold every later
+    /// fetch on it until that fetch times out (#487); launch a new one.
+    pub async fn is_responsive(&self) -> bool {
+        drop(self.default_page.lock().await);
+        !self.is_disconnected() && !self.unresponsive.load(Ordering::Acquire)
     }
 
     /// Process id of a browser this client launched (none when attached).
@@ -1556,6 +1579,7 @@ impl BrowserClient {
         let mut lease = DefaultPageLease {
             page: Some(page),
             failed: true,
+            unresponsive: Arc::clone(&self.unresponsive),
         };
         let page = lease.page.as_mut().expect("taken only on drop");
         let result = self
@@ -2321,7 +2345,6 @@ fn spawn_network_feed(
     session_id: String,
     capture: &Arc<Mutex<NetworkCapture>>,
 ) -> NetworkFeed {
-    use std::sync::atomic::Ordering;
     let mut events = connection.subscribe();
     let capture = Arc::clone(capture);
     let caught_up = Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -2410,7 +2433,6 @@ impl BrowserPage {
     }
 
     pub(crate) async fn wait_network_caught_up(&self, max_wait: Duration) {
-        use std::sync::atomic::Ordering;
         let Some(feed) = &self.network_feed else {
             return;
         };
@@ -2974,8 +2996,10 @@ impl BrowserPage {
     /// Leave a fetched page for `about:blank`, so its scripts, timers and
     /// requests stop while the tab waits for the next fetch (D-066). Best
     /// effort. Returns once the monitor has seen the blank document load, so
-    /// none of its events are left for the next navigation.
-    async fn park(&self, failed: bool) {
+    /// none of its events are left for the next navigation. Returns `false`
+    /// when the browser did not answer the navigation within
+    /// [`PARK_TIMEOUT`]: it is still busy with the page it was asked to leave.
+    async fn park(&self, failed: bool) -> bool {
         // `last_observed_document` reads the DOM after a failed fetch, and the
         // blank page would replace it.
         let source = if failed {
@@ -2985,27 +3009,38 @@ impl BrowserPage {
         };
         self.wait_network_caught_up(Duration::from_millis(50)).await;
         self.network.lock().await.parked = Some(network::ParkedPage { source });
-        let settled = async {
-            let navigated = self
-                .raw("Page.navigate", json!({"url": "about:blank"}))
-                .await
-                .ok()?;
-            let loader = navigated.get("loaderId")?.as_str()?.to_owned();
-            loop {
-                let changed = self.monitor_notified();
-                tokio::pin!(changed);
-                changed.as_mut().enable();
-                {
-                    let state = self.monitor.lock();
-                    if state.loader_id.as_ref() == Some(&loader) && state.lifecycle.contains("load")
-                    {
-                        return Some(());
-                    }
-                }
-                changed.await;
-            }
+        let deadline = tokio::time::Instant::now() + PARK_TIMEOUT;
+        let Ok(navigated) = tokio::time::timeout_at(
+            deadline,
+            self.raw("Page.navigate", json!({"url": "about:blank"})),
+        )
+        .await
+        else {
+            return false;
         };
-        let _ = tokio::time::timeout(PARK_TIMEOUT, settled).await;
+        let loader = navigated
+            .ok()
+            .and_then(|navigated| Some(navigated.get("loaderId")?.as_str()?.to_owned()));
+        if let Some(loader) = loader {
+            let loaded = async {
+                loop {
+                    let changed = self.monitor_notified();
+                    tokio::pin!(changed);
+                    changed.as_mut().enable();
+                    {
+                        let state = self.monitor.lock();
+                        if state.loader_id.as_ref() == Some(&loader)
+                            && state.lifecycle.contains("load")
+                        {
+                            return;
+                        }
+                    }
+                    changed.await;
+                }
+            };
+            let _ = tokio::time::timeout_at(deadline, loaded).await;
+        }
+        true
     }
 
     async fn source_within(&self, timeout: Duration) -> Option<String> {
@@ -3467,7 +3502,6 @@ impl BrowserPage {
     /// give in-flight API responses a short grace window after the top-level
     /// load event.
     async fn collect_network_events(&self) {
-        use std::sync::atomic::Ordering;
         let Some(feed) = &self.network_feed else {
             return;
         };
