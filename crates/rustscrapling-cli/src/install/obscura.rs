@@ -915,9 +915,41 @@ mod tests {
         .unwrap();
         assert_eq!(error.kind, "unusable");
         assert!(error.message.contains("broken"), "{}", error.message);
+        assert!(error.message.contains(" after "), "{}", error.message);
         let kept = std::fs::read_to_string(directory.join("obscura")).unwrap();
         assert!(kept.contains("9.9.9"), "the working build is kept");
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1, "no staging");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Linux refuses to run a file that is still open for writing
+    /// (`ETXTBSY`). A writer that closes soon must not make the build look
+    /// unusable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn smoke_waits_for_a_writer_to_close_the_executable() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let root = scratch("busy");
+        let executable = root.join("obscura");
+        let mut writer = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&executable)
+            .unwrap();
+        writer
+            .write_all(b"#!/bin/sh\necho 'obscura 1.0.0'\n")
+            .unwrap();
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(writer);
+        });
+        let reported = smoke(&executable);
+        closer.join().unwrap();
+        assert_eq!(
+            reported.map_err(|e| e.message).as_deref(),
+            Ok("obscura 1.0.0")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
