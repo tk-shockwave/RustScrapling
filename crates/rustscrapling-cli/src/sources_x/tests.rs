@@ -1780,11 +1780,15 @@ fn nitter_staggered_racing_and_circuit_breaker_bypass_dead_mirrors() {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
+    // Far above what a loaded test machine adds to the winning request, and
+    // free: the race drops the stalled request and the mock is not joined.
+    const DEAD_MIRROR_STALL: Duration = Duration::from_secs(10);
+
     let dead_hits = Arc::new(AtomicUsize::new(0));
     let dead_hits_c = Arc::clone(&dead_hits);
     let slow_dead = mock_http::LocalMock::spawn(move |_| {
         dead_hits_c.fetch_add(1, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(350));
+        std::thread::sleep(DEAD_MIRROR_STALL);
         (503, "Service Unavailable".to_owned())
     });
     let fast_ok = mock_http::LocalMock::spawn(|_| {
@@ -1826,13 +1830,13 @@ fn nitter_staggered_racing_and_circuit_breaker_bypass_dead_mirrors() {
     let plan = build_query_plan("Staggered Nitter");
     let t0 = Instant::now();
     let out = rt.block_on(run_nitter_search_leg(&cfg, &plan, false));
-    let elapsed_ms = t0.elapsed().as_millis();
+    let elapsed = t0.elapsed();
 
     assert_eq!(out.posts.len(), 1);
     assert_eq!(out.posts[0].id, "81001");
     assert!(
-        elapsed_ms < 280,
-        "staggered Nitter race must beat 350ms dead mirror stall (took {elapsed_ms}ms)"
+        elapsed < cfg.timeout / 2,
+        "staggered Nitter race must not wait for the dead mirror (took {elapsed:?})"
     );
 }
 
