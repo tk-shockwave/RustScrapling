@@ -1118,7 +1118,9 @@ impl Fetcher {
                     browser_fut.await
                 };
                 let mut result = fetched.map_err(|mut err| {
-                    if err.kind == FetchErrorKind::Blocked && err.waf_vendor.is_none() {
+                    if err.waf_vendor.is_some() {
+                        *waf_vendor = err.waf_vendor;
+                    } else if err.kind == FetchErrorKind::Blocked {
                         err.waf_vendor = *waf_vendor;
                     }
                     err
