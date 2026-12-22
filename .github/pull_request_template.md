@@ -11,7 +11,7 @@ Closes #
 <!-- 当てはまるものに x。中心のファイルの変更は小さく保つ。 -->
 - [ ] `crates/rustscrapling-fetch/src/lib.rs`
 - [ ] `crates/rustscrapling-fetch/src/learning.rs`
-- [ ] `crates/rustscrapling-cli/src/network.rs`
+- [ ] `crates/rustscrapling-cli/src/network/execute.rs`
 - [ ] `crates/rustscrapling-cli/src/browser_adapter.rs`
 - [ ] どれも触っていない
 

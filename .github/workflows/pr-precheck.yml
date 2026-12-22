@@ -38,7 +38,7 @@ jobs:
           set -euo pipefail
           hot='crates/rustscrapling-fetch/src/lib.rs
           crates/rustscrapling-fetch/src/learning.rs
-          crates/rustscrapling-cli/src/network.rs
+          crates/rustscrapling-cli/src/network/execute.rs
           crates/rustscrapling-cli/src/browser_adapter.rs'
           git fetch -q origin "$BASE_REF"
           base_tip="$(git rev-parse "origin/$BASE_REF")"
