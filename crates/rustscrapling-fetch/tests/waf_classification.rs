@@ -278,3 +278,67 @@ async fn browser_ladder_routes_and_remembers_all_six_waf_vendors_on_chrome() {
         );
     }
 }
+
+/// A site that refused the headed window gets HTTP and the headless browser on
+/// the next request, not another window. A route learned as headed has nothing
+/// cheaper to try, so it still opens one.
+#[tokio::test]
+async fn a_site_that_refused_the_headed_window_is_not_shown_another_one_right_away() {
+    let body = "<html><script src='https://geo.captcha-delivery.com/c.js'></script></html>";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf).await;
+            let response = format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    let browser = RecordingBrowser::still_blocked(
+        403,
+        vec![("content-type".into(), "text/html".into())],
+        body.as_bytes().to_vec(),
+    );
+    let fetcher = Fetcher::new(
+        HttpClient::new(HttpOptions {
+            direct: true,
+            ..Default::default()
+        })
+        .unwrap(),
+        FetchOptions::default(),
+    )
+    .with_browser(browser.clone());
+    let take_calls = || std::mem::take(&mut *browser.waf_calls.lock().unwrap());
+
+    fetcher
+        .fetch(HttpRequest::get(&url), FetchTier::Auto)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        take_calls(),
+        vec![(WafVendor::DataDome, false), (WafVendor::DataDome, true)]
+    );
+
+    let error = fetcher
+        .fetch(HttpRequest::get(&url), FetchTier::Auto)
+        .await
+        .unwrap_err();
+    assert_eq!(take_calls(), vec![(WafVendor::DataDome, false)]);
+    assert_eq!(error.kind, FetchErrorKind::Blocked);
+    assert!(
+        error.message.contains("headed tier skipped"),
+        "{}",
+        error.message
+    );
+
+    fetcher
+        .fetch_from(HttpRequest::get(&url), FetchTier::Headed)
+        .await
+        .unwrap_err();
+    assert!(take_calls().iter().any(|(_, headed)| *headed));
+}

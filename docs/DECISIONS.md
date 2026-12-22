@@ -957,3 +957,14 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
   - 起動できない Obscura を指定したとき、修正前は終了コード 0 で 19 字のページを返し、修正後は終了コード 1 で `unavailable` を返した。
 - 互換影響: Chrome が `about:blank` への移動に 500 ミリ秒以内に返事をしないときも、次の取得の前に起動し直す。ブラウザ段が失敗した JS のページは、薄いページの代わりに `timeout` などの失敗になる。`degraded` を付ける経路がなくなったので、`DegradedInfo`、`FetchResponse::degraded`、JSON 出力の `degraded` 欄も消した。
 - 戻し方: `ensure_browser` の `is_responsive` を `is_disconnected` に戻す。`fetcher_auto.rs`・`hedge.rs`・`network/execute.rs` の薄いページの持ち越しと、`DegradedInfo` を戻す。
+
+## D-069 人が答える CAPTCHA は 1 周で待つのをやめ、画面付きでも断られたサイトには 2 分間窓を開かない（2026-12-23、`perf/502-waf-wait`）
+
+- 問題（issue #502）: `https://www.g2.com/` のように CAPTCHA が出て動かないページでも、headless で 5 秒、headed で 5 秒待ち、その間 100 ミリ秒ごとに DOM 全体を読んでいた。断られたことを覚えないので、次の取得でも同じ待ちを繰り返した。
+- 決定:
+  1. DOM を読み直す間隔を 400 ミリ秒にする。ページの移動やイベントがあればすぐ起きて、移動していれば間隔を待たずに読む。
+  2. 待ちの 1 周（DataDome は 2.5 秒）の間にページの移動がなく、終わりの時点で通信中の要求もなく、人が答える CAPTCHA が出ているときは、2 周目に入らず `Blocked` を返す。CAPTCHA とみなすのは DataDome の `/captcha`、PerimeterX の `px-captcha`、AWS WAF の CAPTCHA である。自動で確かめてページを読み直す画面（DataDome の `/interstitial` など）は、これまでどおり全部の周を待つ。
+  3. headed の窓でも WAF に断られたホストは、同じ `Fetcher` の中で 120 秒間覚える。その間の `auto` は HTTP と headless だけを試し、窓を開かなかったことをエラー文に書く。headed から始めると学習したホストと、利用者が headed を指定した取得には効かない。
+- 入れなかったもの: issue の案 3（学習の記録に実際の WAF の名前を持たせる）。headed から始まる取得は Cloudflare の経路を通るが、ページの中身から実際の WAF を判定し直して同じ待ち方をする。余分な処理は DOM を 1 回調べる分だけなので、保存形式を変えるほどの効果はない。
+- 試験: `only_a_captcha_for_a_person_ends_the_wait_after_one_quiet_cycle`、`a_site_that_refused_the_headed_window_is_not_shown_another_one_right_away`。
+- 戻し方: `poll_interval_ms` を 100 に戻し、`shows_captcha_for_a_person` と `HEADED_REFUSAL_COOLDOWN` を使う分岐を外す。

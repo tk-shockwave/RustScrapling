@@ -1667,7 +1667,7 @@ fn browser_waf_config(vendor: WafVendor) -> (WafChallengeVendor, WafSolveStrateg
         challenge_settle_timeout_ms: fetch_strategy.challenge_settle_timeout_ms,
         passive_wait_ms: fetch_strategy.passive_wait_ms,
         max_settle_cycles: fetch_strategy.max_settle_cycles,
-        poll_interval_ms: 100,
+        poll_interval_ms: browser_vendor.default_strategy().poll_interval_ms,
     };
     (browser_vendor, strategy)
 }

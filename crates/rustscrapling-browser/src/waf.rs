@@ -76,49 +76,49 @@ impl WafChallengeVendor {
                 challenge_settle_timeout_ms: 30_000,
                 passive_wait_ms: 1_500,
                 max_settle_cycles: 3,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::DataDome => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 15_000,
                 passive_wait_ms: 2_500,
                 max_settle_cycles: 2,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::Akamai => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 12_000,
                 passive_wait_ms: 2_000,
                 max_settle_cycles: 2,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::PerimeterX => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 15_000,
                 passive_wait_ms: 3_000,
                 max_settle_cycles: 2,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::AwsWaf => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 15_000,
                 passive_wait_ms: 1_500,
                 max_settle_cycles: 3,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::Incapsula => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 12_000,
                 passive_wait_ms: 1_500,
                 max_settle_cycles: 2,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
             Self::Vercel => WafSolveStrategy {
                 run_cloudflare_solver: false,
                 challenge_settle_timeout_ms: 12_000,
                 passive_wait_ms: 1_500,
                 max_settle_cycles: 2,
-                poll_interval_ms: 100,
+                poll_interval_ms: 400,
             },
         }
     }
@@ -139,6 +139,21 @@ pub fn has_aws_waf_challenge_markers(lower: &str) -> bool {
         || lower.contains("token.awswaf.com")
         || lower.contains("captcha.awswaf.com")
         || lower.contains("gokuprops")
+}
+
+/// Whether a challenge page shows a CAPTCHA that only a person can answer, as
+/// opposed to a script that checks the browser and then reloads the page
+/// (DataDome serves that one from `/interstitial`).
+fn shows_captcha_for_a_person(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    [
+        "geo.captcha-delivery.com/captcha",
+        "px-captcha",
+        "aws-waf-captcha",
+        "captcha.awswaf.com",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
 }
 
 /// Inspect rendered HTML body content for a WAF challenge or block page.
@@ -554,6 +569,7 @@ async fn wait_js_challenge_settle(
 
     let mut last_loader = page.main_loader_id();
     let mut last_detected = vendor;
+    let mut captcha_for_a_person = false;
 
     for _cycle in 0..cycles {
         let remaining_total = deadline.saturating_duration_since(Instant::now());
@@ -562,6 +578,7 @@ async fn wait_js_challenge_settle(
         }
         let cycle_deadline = Instant::now() + remaining_total.min(passive_window);
         let mut last_read: Option<Instant> = None;
+        let cycle_loader = page.main_loader_id();
 
         loop {
             let notified = page.monitor_notified();
@@ -578,6 +595,7 @@ async fn wait_js_challenge_settle(
                     last_loader = loader;
                     last_read = Some(Instant::now());
                     let html = page.source_with_shadow(false).await?;
+                    captcha_for_a_person = shows_captcha_for_a_person(&html);
                     match detect_waf_body(&html) {
                         None => {
                             let settle_ms = deadline
@@ -619,6 +637,12 @@ async fn wait_js_challenge_settle(
             * 1000.0;
         if page.is_main_navigating() && remaining_ms > 1.0 {
             let _ = wait_for_parsed(page, remaining_ms).await;
+        } else if captcha_for_a_person
+            && page.main_loader_id() == cycle_loader
+            && page.snapshot_in_flight().await.is_empty()
+        {
+            // Nothing moved for a whole cycle and nobody is there to answer.
+            break;
         }
     }
 

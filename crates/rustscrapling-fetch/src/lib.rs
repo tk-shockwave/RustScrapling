@@ -211,6 +211,8 @@ pub struct Fetcher {
     learned_alternates: Arc<Mutex<HashMap<String, BTreeMap<String, AlternateStats>>>>,
     learning_db: Option<Arc<std::sync::Mutex<LearningStore>>>,
     clearances: Arc<std::sync::Mutex<clearance::ClearanceStore>>,
+    /// Hosts whose WAF refused a headed window, and when.
+    headed_refusals: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
     /// Optional explicit playbook index (e.g., custom alternates without full LimitBreak).
     playbooks: Option<Arc<PlaybookIndex>>,
     /// Opt-in LimitBreak runtime (D-060). `None` by default for zero overhead.
@@ -247,6 +249,7 @@ impl Fetcher {
             learned_alternates: Arc::new(Mutex::new(HashMap::new())),
             learning_db: None,
             clearances: Arc::default(),
+            headed_refusals: Arc::default(),
             playbooks: None,
             limitbreak: None,
             proxy_clients: None,
