@@ -44,4 +44,5 @@ Load deeper topic playbooks on demand:
 - `rscr skills list` — list bundled skills, versions, byte sizes, and SHA-256 hashes.
 - `rscr skills get research` — autonomous multi-step research loop, `stages_ms` / `doctor --bench`, citations & WARC provenance.
 - `rscr skills get sources` — X / Yahoo! Realtime, Reddit, official filings/stats, and honest failure handling.
+- `rscr skills get memory` — adaptive selector fingerprints, per-domain tier learning, daemon sessions, and WARC replay.
 - `rscr skills install [--dir <path>]` & `rscr skills diff [--dir <path>]` — export and compare local editable copies safely.
