@@ -3,12 +3,9 @@
 //! split out of `lib.rs` (#187).
 
 use crate::escalate::*;
+use crate::headed_refusals::HEADED_REST;
 use crate::learning::{BanditArm, BlockKind};
 use crate::*;
-
-/// How long the ladder does not open another headed window for a host whose
-/// WAF refused the last one. HTTP and the headless browser are still tried.
-const HEADED_REFUSAL_COOLDOWN: Duration = Duration::from_secs(120);
 
 impl Fetcher {
     pub async fn fetch(
@@ -480,11 +477,11 @@ impl Fetcher {
             // opens the window.
             if choice == FetchTier::Headed
                 && first_error.is_some()
-                && self.headed_recently_refused(&request.url)
+                && domain(&request.url).is_ok_and(|host| self.headed_refusals.resting(&host))
             {
                 later_errors.push(format!(
-                    "headed tier skipped: the site refused it within the last {} s",
-                    HEADED_REFUSAL_COOLDOWN.as_secs()
+                    "headed tier skipped: the site kept refusing it within the last {} s",
+                    HEADED_REST.as_secs()
                 ));
                 break;
             }
@@ -705,6 +702,11 @@ impl Fetcher {
                         if (200..300).contains(&response.status) {
                             Self::maybe_attach_primary_source_meta(&mut response);
                             self.record_outcome(&request.url, choice, true, ms).await;
+                            if choice == FetchTier::Headed {
+                                if let Ok(host) = domain(&request.url) {
+                                    self.headed_refusals.served(&host);
+                                }
+                            }
                         }
                         response.tier_attempts = tier_attempts;
                         return Ok(response);
@@ -949,26 +951,11 @@ impl Fetcher {
     }
 
     fn note_headed_refusal(&self, url: &str, tier: FetchTier, error: &FetchError) {
-        if tier != FetchTier::Headed || error.kind != FetchErrorKind::Blocked {
-            return;
+        if tier == FetchTier::Headed && error.kind == FetchErrorKind::Blocked {
+            if let Ok(host) = domain(url) {
+                self.headed_refusals.refused(host);
+            }
         }
-        let Ok(host) = domain(url) else { return };
-        let mut refusals = self
-            .headed_refusals
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        refusals.retain(|_, refused| refused.elapsed() < HEADED_REFUSAL_COOLDOWN);
-        refusals.insert(host, Instant::now());
-    }
-
-    fn headed_recently_refused(&self, url: &str) -> bool {
-        domain(url).is_ok_and(|host| {
-            self.headed_refusals
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(&host)
-                .is_some_and(|refused| refused.elapsed() < HEADED_REFUSAL_COOLDOWN)
-        })
     }
 
     /// The page over HTTP with a kept multi-WAF clearance, when one applies

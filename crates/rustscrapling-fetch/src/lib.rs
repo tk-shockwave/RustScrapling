@@ -34,6 +34,7 @@ pub mod fingerprint;
 pub mod frameset;
 pub mod handoff;
 pub mod har_adapter;
+mod headed_refusals;
 mod ladder;
 pub mod learning;
 pub mod limitbreak;
@@ -211,8 +212,7 @@ pub struct Fetcher {
     learned_alternates: Arc<Mutex<HashMap<String, BTreeMap<String, AlternateStats>>>>,
     learning_db: Option<Arc<std::sync::Mutex<LearningStore>>>,
     clearances: Arc<std::sync::Mutex<clearance::ClearanceStore>>,
-    /// Hosts whose WAF refused a headed window, and when.
-    headed_refusals: Arc<std::sync::Mutex<HashMap<String, Instant>>>,
+    headed_refusals: Arc<headed_refusals::HeadedRefusals>,
     /// Optional explicit playbook index (e.g., custom alternates without full LimitBreak).
     playbooks: Option<Arc<PlaybookIndex>>,
     /// Opt-in LimitBreak runtime (D-060). `None` by default for zero overhead.
