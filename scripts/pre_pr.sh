@@ -5,7 +5,7 @@
 #   scripts/pre_pr.sh --full    # ワークスペースの全試験
 #   scripts/pre_pr.sh --no-cargo  # Python の検査と git の確認だけ（数秒）
 #
-# cargo は scripts/cargo-safe（メモリの上限付き）で呼ぶ。
+# cargo は scripts/cargo-safe（メモリの上限付き、設定すれば Modal）で呼ぶ。
 # 1 つでも落ちたら、最後に落ちた項目を並べて 1 で終わる。
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -51,7 +51,7 @@ if [ "$cargo" = 1 ]; then
   step "rustfmt" scripts/cargo-safe fmt --all -- --check
   step "clippy" scripts/cargo-safe clippy --workspace --all-targets --locked -- -D warnings
   if [ "$full" = 1 ] || printf '%s\n' "$changed" | grep -qE '^(Cargo\.(toml|lock)|\.cargo/)'; then
-    step "試験（ワークスペース全体）" scripts/cargo-safe test --workspace --lib --tests --locked --no-fail-fast
+    step "試験（ワークスペース全体）" scripts/cargo-safe test --workspace --tests --locked --no-fail-fast
   else
     pkgs=()
     for dir in $(printf '%s\n' "$changed" | sed -nE 's#^crates/([^/]+)/.*#\1#p' | sort -u); do
@@ -60,7 +60,9 @@ if [ "$cargo" = 1 ]; then
       [ -n "$pkg" ] && pkgs+=(-p "$pkg")
     done
     if [ "${#pkgs[@]}" -gt 0 ]; then
-      step "試験（変更したクレート: ${pkgs[*]//-p /}）" scripts/cargo-safe test "${pkgs[@]}" --lib --tests --locked --no-fail-fast
+      # --tests はライブラリの単体試験も含む。--lib を足すと、ライブラリのない
+      # rustscrapling-cli だけを変えたときに cargo が止まる。
+      step "試験（変更したクレート: ${pkgs[*]//-p /}）" scripts/cargo-safe test "${pkgs[@]}" --tests --locked --no-fail-fast
     else
       echo; echo "== 試験: crates/ の変更がないので飛ばします"
     fi
