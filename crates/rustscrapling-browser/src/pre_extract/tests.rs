@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn consent_btn(cmp: &str, id: &str, text: &str, index: usize) -> ConsentCandidate {
