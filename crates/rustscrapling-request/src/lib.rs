@@ -68,12 +68,8 @@ pub struct RequestOptions {
     #[arg(long)]
     pub data: Option<String>,
     /// Chrome/Chromium executable. A private temporary profile is created.
-    #[arg(long, conflicts_with = "obscura_path")]
-    pub chrome_path: Option<PathBuf>,
-    /// Obscura executable. `obscura serve --stealth` is started on a private
-    /// loopback port for this run and stopped afterwards.
     #[arg(long)]
-    pub obscura_path: Option<PathBuf>,
+    pub chrome_path: Option<PathBuf>,
     /// Attach to an existing browser-level CDP websocket (ws://.../devtools/browser/...).
     #[arg(long)]
     pub cdp_url: Option<String>,

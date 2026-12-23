@@ -1,19 +1,19 @@
-//! `rustscrapling install` (Plan C-05): install Chrome for Testing (the
-//! default) or Obscura (`install obscura`, see [`obscura`]) with version and
-//! SHA-256 verification.
+//! `rustscrapling install` (Plan C-05): install Chrome for Testing with version
+//! and SHA-256 verification.
 //!
 //! Upstream `scrapling install` runs `playwright install chromium` and
 //! `playwright install-deps chromium` (the latter uses the system package
 //! manager and usually root). This command only writes into a per-user
 //! directory: it downloads the Chrome for Testing archive over verified TLS,
 //! checks its SHA-256 against a pinned manifest (or a user-supplied digest),
-//! extracts it through a staging directory, smoke-runs `--version` and records
-//! the result in `current.json`. It never installs system packages; missing
+//! extracts it through a staging directory, smoke-runs `--version` (except on
+//! Windows) and records the result in `current.json`. It never installs system packages; missing
 //! shared libraries are reported with a hint instead. Every failure removes
 //! the partial download and staging directory.
 
+mod auto_install;
 pub(crate) mod auto_update;
-mod obscura;
+mod tar_gz;
 
 use std::io::{BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -56,28 +56,24 @@ fn mirrored(url: &str) -> String {
 // layout, which `scripts/check_docs_cli_schema.py` does not read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Product {
+    #[value(alias = "all")]
     Chrome,
-    Obscura,
-    All,
 }
 
 #[derive(Args)]
 pub struct InstallArgs {
-    /// Browser to install: obscura (the default browser), chrome (Chrome for
-    /// Testing, used for Cloudflare challenges), or all (both).
+    /// Browser to install: Chrome for Testing.
     #[arg(value_enum, default_value = "chrome")]
     product: Product,
     /// Chrome for Testing version: exact (e.g. 156.0.8078.80), "pinned"
     /// (the default, verified by this release) or "stable" (latest).
-    /// Obscura accepts only "pinned" or the pinned version number.
     #[arg(long, default_value = "pinned")]
     version: String,
     /// Expected SHA-256 of the archive (required for versions that are not
     /// pinned, unless --allow-unpinned).
     #[arg(long)]
     sha256: Option<String>,
-    /// Accept an unpinned archive verified only by HTTPS (recorded as such;
-    /// Chrome only).
+    /// Accept an unpinned archive verified only by HTTPS (recorded as such).
     #[arg(long)]
     allow_unpinned: bool,
     /// Installation root (default: RUSTSCRAPLING_BROWSERS_PATH or the
@@ -90,8 +86,8 @@ pub struct InstallArgs {
     /// Print what would be done (URL, checksum, paths, side effects) and exit.
     #[arg(long)]
     dry_run: bool,
-    /// Override the platform: linux64, mac-arm64, mac-x64 or win64; win32
-    /// (Chrome only) or linux-arm64 (Obscura only).
+    /// Override the platform: linux64, linux-arm64, mac-arm64, mac-x64, win64
+    /// or win32.
     #[arg(long)]
     platform: Option<String>,
     /// Check installed browser status, missing libraries, and Chrome sandbox
@@ -125,12 +121,35 @@ impl From<Failure> for String {
 fn host_platform() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Some("linux64"),
+        ("linux", "aarch64") => Some("linux-arm64"),
         ("macos", "aarch64") => Some("mac-arm64"),
         ("macos", "x86_64") => Some("mac-x64"),
         ("windows", "x86_64") => Some("win64"),
         ("windows", "x86") => Some("win32"),
         _ => None,
     }
+}
+
+fn require_host_platform() -> Result<&'static str, Failure> {
+    host_platform().ok_or_else(|| {
+        fail(
+            "unsupported",
+            format!(
+                "Chrome for Testing has no build for {}/{}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+            "Install Chromium from your OS and set RUSTSCRAPLING_CHROME_PATH",
+        )
+    })
+}
+
+fn no_pinned_build(platform: &str) -> Failure {
+    fail(
+        "unsupported",
+        format!("no pinned Chrome for Testing build for platform {platform}"),
+        "Pass --version with --sha256, or install Chrome yourself and set RUSTSCRAPLING_CHROME_PATH",
+    )
 }
 
 /// Executable inside the extracted archive, relative to the install directory.
@@ -343,11 +362,7 @@ async fn resolve(args: &InstallArgs, platform: &str) -> Result<Resolved, Failure
             return Ok(resolved);
         }
         if requested.is_none() {
-            return Err(fail(
-                "unsupported",
-                format!("no pinned Chrome for Testing build for platform {platform}"),
-                "Pass --version with --sha256, or install Chrome yourself and set RUSTSCRAPLING_CHROME_PATH",
-            ));
+            return Err(no_pinned_build(platform));
         }
     }
     // Resolve the download URL from the Chrome for Testing JSON endpoints.
@@ -469,14 +484,6 @@ fn verify_file(path: &Path, sha256: Option<&str>, size: Option<u64>) -> Result<S
     }
     let digest = hex(&hasher.finalize());
     verify_digest_and_size(&digest, total, sha256, size)
-}
-
-/// SHA-256 and size of an in-memory archive against what was expected;
-/// returns the digest.
-#[cfg(test)]
-fn verify(archive: &[u8], sha256: Option<&str>, size: Option<u64>) -> Result<String, Failure> {
-    let digest = hex(&Sha256::digest(archive));
-    verify_digest_and_size(&digest, archive.len() as u64, sha256, size)
 }
 
 fn io_failure(error: std::io::Error) -> Failure {
@@ -641,17 +648,15 @@ fn side_effects(directory: &Path, root: &Path) -> Value {
     })
 }
 
-/// `--dir`, else the per-user browsers directory, as an absolute path: the
-/// installation record is read from other working directories.
+/// `--dir`, else the per-user browsers directory.
 fn install_root(args: &InstallArgs) -> Result<PathBuf, Failure> {
-    let root = args.dir.clone().or_else(browsers_dir).ok_or_else(|| {
+    args.dir.clone().or_else(browsers_dir).ok_or_else(|| {
         fail(
             "invalid_arguments",
             "cannot determine the per-user data directory",
             "Pass --dir or set RUSTSCRAPLING_BROWSERS_PATH",
         )
-    })?;
-    std::path::absolute(&root).map_err(io_failure)
+    })
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, Failure> {
@@ -685,14 +690,14 @@ pub(crate) fn is_no_input() -> bool {
     CLI_NO_INPUT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether on-demand Obscura auto-installation is permitted in the current environment.
-pub(crate) fn obscura_auto_install_allowed() -> bool {
-    obscura::AutoInstallPolicy::from_env(is_no_input()).is_allowed()
+/// Whether Chrome may be installed on demand in the current environment.
+pub(crate) fn auto_install_allowed() -> bool {
+    auto_install::AutoInstallPolicy::from_env(is_no_input()).is_allowed()
 }
 
-/// Install Obscura on demand using the SHA-256 verified release path.
-pub(crate) async fn auto_install_obscura() -> Result<PathBuf, (String, &'static str)> {
-    obscura::auto_install_obscura(is_no_input())
+/// Install the pinned Chrome on demand and return its executable.
+pub(crate) async fn auto_install_chrome() -> Result<PathBuf, (String, &'static str)> {
+    auto_install::chrome()
         .await
         .map_err(|f| (f.message, f.hint))
 }
@@ -704,50 +709,18 @@ pub(crate) fn maybe_run_startup_auto_update(no_input: bool, no_auto_update: bool
 
 pub fn run(args: InstallArgs) -> Result<(), String> {
     if args.check {
-        return run_check(&args);
+        run_check();
+        return Ok(());
     }
     match args.product {
-        Product::Chrome => run_chrome(args),
-        Product::Obscura => obscura::run(args).map_err(String::from),
-        Product::All => {
-            let obscura_args = InstallArgs {
-                product: Product::Obscura,
-                version: args.version.clone(),
-                sha256: args.sha256.clone(),
-                allow_unpinned: args.allow_unpinned,
-                dir: args.dir.clone(),
-                force: args.force,
-                dry_run: args.dry_run,
-                platform: args.platform.clone(),
-                check: false,
-            };
-            obscura::run(obscura_args).map_err(String::from)?;
-            let chrome_args = InstallArgs {
-                product: Product::Chrome,
-                ..args
-            };
-            run_chrome(chrome_args)
-        }
+        Product::Chrome => run_chrome(args).map_err(String::from),
     }
 }
 
-fn run_check(args: &InstallArgs) -> Result<(), String> {
-    if args.product == Product::All {
-        return run_doctor();
-    }
+fn run_check() {
     let sandbox = rustscrapling_browser::check_sandbox_availability();
     let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
-    let (product, executable) = match args.product {
-        Product::Chrome => (
-            "chrome-for-testing",
-            crate::browser_adapter::chrome_executable(),
-        ),
-        Product::Obscura => (
-            "obscura",
-            rustscrapling_browser::installed::obscura_executable(),
-        ),
-        Product::All => unreachable!(),
-    };
+    let executable = crate::browser_adapter::chrome_executable();
     let missing = executable
         .as_deref()
         .map(missing_libraries)
@@ -755,7 +728,7 @@ fn run_check(args: &InstallArgs) -> Result<(), String> {
     let mut report = json!({
         "schema_version": 1,
         "status": "check",
-        "product": product,
+        "product": "chrome-for-testing",
         "installed": executable.is_some(),
         "executable": executable.as_ref().map(|p| p.to_string_lossy().into_owned()),
         "missing_libraries": missing,
@@ -766,7 +739,6 @@ fn run_check(args: &InstallArgs) -> Result<(), String> {
         report["warnings"] = json!([rustscrapling_browser::CHROME_SANDBOX_DISABLED_WARNING]);
     }
     println!("{report}");
-    Ok(())
 }
 
 /// `rustscrapling doctor`: report installed browser binaries, missing shared
@@ -774,18 +746,12 @@ fn run_check(args: &InstallArgs) -> Result<(), String> {
 pub fn run_doctor() -> Result<(), String> {
     let chrome = crate::browser_adapter::chrome_executable();
     let chrome_missing = chrome.as_deref().map(missing_libraries).unwrap_or_default();
-    let obscura = rustscrapling_browser::installed::obscura_executable();
-    let obscura_missing = obscura
-        .as_deref()
-        .map(missing_libraries)
-        .unwrap_or_default();
     let sandbox = rustscrapling_browser::check_sandbox_availability();
     let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
     let probe_x = rustscrapling_sources::x::doctor::doctor_probe_x_env_enabled();
     let x_backends =
         rustscrapling_sources::x::doctor::collect_or_probe_x_backends_for_doctor(probe_x);
-    let ok = (chrome.is_some() && chrome_missing.is_empty() && (sandbox.usable || no_sandbox_env))
-        || (obscura.is_some() && obscura_missing.is_empty());
+    let ok = chrome.is_some() && chrome_missing.is_empty() && (sandbox.usable || no_sandbox_env);
     let mut report = json!({
         "schema_version": 1,
         "ok": ok,
@@ -793,11 +759,6 @@ pub fn run_doctor() -> Result<(), String> {
             "installed": chrome.is_some(),
             "executable": chrome.as_ref().map(|p| p.to_string_lossy().into_owned()),
             "missing_libraries": chrome_missing,
-        },
-        "obscura": {
-            "installed": obscura.is_some(),
-            "executable": obscura.as_ref().map(|p| p.to_string_lossy().into_owned()),
-            "missing_libraries": obscura_missing,
         },
         "chrome_sandbox": sandbox,
         "chrome_no_sandbox_env": no_sandbox_env,
@@ -810,150 +771,226 @@ pub fn run_doctor() -> Result<(), String> {
     Ok(())
 }
 
-fn run_chrome(args: InstallArgs) -> Result<(), String> {
-    let platform = match &args.platform {
-        Some(platform) => platform.clone(),
-        None => host_platform()
-            .ok_or_else(|| {
-                fail(
-                    "unsupported",
-                    format!(
-                        "Chrome for Testing has no build for {}/{}",
-                        std::env::consts::OS,
-                        std::env::consts::ARCH
-                    ),
-                    "Install Chromium from your OS and set RUSTSCRAPLING_CHROME_PATH",
-                )
-            })?
-            .to_owned(),
+/// One Chrome build and where it is installed.
+struct Target {
+    platform: String,
+    resolved: Resolved,
+    root: PathBuf,
+    directory: PathBuf,
+    executable: PathBuf,
+}
+
+/// What one installation did.
+struct Installed {
+    sha256: String,
+    files: u64,
+    missing_libraries: Vec<String>,
+    /// `--version` output; empty on Windows and when the build cannot run on
+    /// this host.
+    reported_version: String,
+}
+
+impl Target {
+    /// `root` becomes absolute: the installation record is read from other
+    /// working directories.
+    fn new(root: &Path, platform: &str, resolved: Resolved) -> Result<Self, Failure> {
+        let root = std::path::absolute(root).map_err(io_failure)?;
+        let directory = root.join(format!("chrome-{}-{platform}", resolved.version));
+        Ok(Self {
+            platform: platform.to_owned(),
+            executable: directory.join(executable_relative(platform)),
+            resolved,
+            root,
+            directory,
+        })
+    }
+
+    fn is_active(&self) -> bool {
+        self.executable.is_file()
+            && read_record(&self.root).is_some_and(|record| record.executable == self.executable)
+    }
+}
+
+/// Download, verify and activate `target`. `None` when it already is the
+/// active installation and `force` is off. A failure leaves nothing behind.
+async fn install(target: &Target, force: bool) -> Result<Option<Installed>, Failure> {
+    if !force && target.is_active() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(&target.root).map_err(io_failure)?;
+    let staging = target
+        .root
+        .join(format!(".rustscrapling-install-{}", std::process::id()));
+    let archive = target
+        .root
+        .join(format!(".rustscrapling-archive-{}.zip", std::process::id()));
+    let result = install_through(target, force, &archive, &staging).await;
+    let _ = std::fs::remove_file(&archive);
+    let _ = std::fs::remove_dir_all(&staging);
+    result
+}
+
+async fn install_through(
+    target: &Target,
+    force: bool,
+    archive: &Path,
+    staging: &Path,
+) -> Result<Option<Installed>, Failure> {
+    let resolved = &target.resolved;
+    let url = mirrored(&resolved.url);
+    let _ = std::fs::remove_file(archive);
+    eprintln!("Downloading {url}");
+    let (digest, size) =
+        fetch_to_file(&url, archive, Duration::from_secs(900), MAX_ARCHIVE_BYTES).await?;
+    let sha256 = verify_digest_and_size(&digest, size, resolved.sha256.as_deref(), resolved.size)?;
+    let _ = std::fs::remove_dir_all(staging);
+    std::fs::create_dir_all(staging).map_err(io_failure)?;
+    let files = extract_file(archive, staging, MAX_EXTRACTED_BYTES)?;
+    let relative = executable_relative(&target.platform);
+    if !staging.join(&relative).is_file() {
+        return Err(fail(
+            "archive",
+            format!("archive does not contain {}", relative.display()),
+            "Choose another version or platform",
+        ));
+    }
+    // Another process may have installed it meanwhile and be running it.
+    if !force && target.is_active() {
+        return Ok(None);
+    }
+    if target.directory.exists() {
+        std::fs::remove_dir_all(&target.directory).map_err(io_failure)?;
+    }
+    std::fs::rename(staging, &target.directory).map_err(io_failure)?;
+    let missing_libraries = missing_libraries(&target.executable);
+    // Chrome on Windows does not print its version: `--version` opens a browser
+    // window and the process stays.
+    let runs_here = !cfg!(windows) && host_platform() == Some(target.platform.as_str());
+    let reported_version = if runs_here && missing_libraries.is_empty() {
+        reported_version(&target.executable)
+    } else {
+        String::new()
     };
-    if !["linux64", "mac-arm64", "mac-x64", "win64", "win32"].contains(&platform.as_str()) {
+    write_record(
+        &target.root,
+        CHROME_RECORD,
+        &InstallRecord {
+            product: "chrome-for-testing".into(),
+            version: resolved.version.clone(),
+            platform: target.platform.clone(),
+            url: resolved.url.clone(),
+            sha256: sha256.clone(),
+            checksum_source: resolved.checksum_source.into(),
+            directory: target.directory.clone(),
+            executable: target.executable.clone(),
+        },
+    )?;
+    Ok(Some(Installed {
+        sha256,
+        files,
+        missing_libraries,
+        reported_version,
+    }))
+}
+
+/// How long [`reported_version`] keeps retrying an executable that is busy.
+const BUSY_WAIT: Duration = Duration::from_secs(5);
+
+/// `--version` of an executable this process has just written; empty when it
+/// does not run.
+///
+/// Another thread that spawns a child at that moment can carry the write
+/// descriptor into the child until its `exec`, and Linux refuses to run a file
+/// open for writing (`ETXTBSY`). That state ends by itself, so it is waited
+/// out here, before the browser is launched for real.
+fn reported_version(executable: &Path) -> String {
+    let started = std::time::Instant::now();
+    loop {
+        match std::process::Command::new(executable)
+            .arg("--version")
+            .output()
+        {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && started.elapsed() < BUSY_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(output) if output.status.success() => {
+                return String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            }
+            _ => return String::new(),
+        }
+    }
+}
+
+fn run_chrome(args: InstallArgs) -> Result<(), Failure> {
+    let platform = match args.platform.as_deref() {
+        Some(platform) => platform,
+        None => require_host_platform()?,
+    };
+    if ![
+        "linux64",
+        "linux-arm64",
+        "mac-arm64",
+        "mac-x64",
+        "win64",
+        "win32",
+    ]
+    .contains(&platform)
+    {
         return Err(fail(
             "invalid_arguments",
             format!("unknown platform {platform}"),
-            "Use linux64, mac-arm64, mac-x64, win64 or win32",
-        )
-        .into());
+            "Use linux64, linux-arm64, mac-arm64, mac-x64, win64 or win32",
+        ));
     }
     let root = install_root(&args)?;
     let runtime = runtime()?;
-    let resolved = runtime.block_on(resolve(&args, &platform))?;
-    let directory = root.join(format!("chrome-{}-{platform}", resolved.version));
-    let executable = directory.join(executable_relative(&platform));
-    let plan = json!({
-        "schema_version": 1,
-        "product": "chrome-for-testing",
-        "version": resolved.version,
-        "platform": platform,
-        "url": resolved.url,
-        "sha256": resolved.sha256,
-        "checksum_source": resolved.checksum_source,
-        "size": resolved.size,
-        "directory": directory.to_string_lossy(),
-        "executable": executable.to_string_lossy(),
-        "side_effects": side_effects(&directory, &root),
-    });
+    let resolved = runtime.block_on(resolve(&args, platform))?;
+    let target = Target::new(&root, platform, resolved)?;
+    let resolved = &target.resolved;
     if args.dry_run {
-        let mut plan = plan;
-        plan["dry_run"] = json!(true);
-        println!("{plan}");
+        println!(
+            "{}",
+            json!({
+                "schema_version": 1,
+                "dry_run": true,
+                "product": "chrome-for-testing",
+                "version": resolved.version,
+                "platform": platform,
+                "url": resolved.url,
+                "sha256": resolved.sha256,
+                "checksum_source": resolved.checksum_source,
+                "size": resolved.size,
+                "directory": target.directory.to_string_lossy(),
+                "executable": target.executable.to_string_lossy(),
+                "side_effects": side_effects(&target.directory, &target.root),
+            })
+        );
         return Ok(());
     }
-    if !args.force
-        && executable.is_file()
-        && read_record(&root).is_some_and(|record| record.executable == executable)
-    {
+    let Some(installed) = runtime.block_on(install(&target, args.force))? else {
         println!(
             "{}",
             json!({"schema_version":1,"status":"already_installed","version":resolved.version,
-                "executable":executable.to_string_lossy(),
+                "executable":target.executable.to_string_lossy(),
                 "chrome_sandbox": rustscrapling_browser::check_sandbox_availability(),
                 "hint":"Pass --force to reinstall"})
         );
         return Ok(());
-    }
-    let io = io_failure;
-    std::fs::create_dir_all(&root).map_err(io)?;
-    let staging = root.join(format!(".rustscrapling-install-{}", std::process::id()));
-    let archive_path = root.join(format!(".rustscrapling-archive-{}.zip", std::process::id()));
-    let _ = std::fs::remove_file(&archive_path);
-    let result = (|| -> Result<(String, u64, Vec<String>, String), Failure> {
-        eprintln!("Downloading {}", mirrored(&resolved.url));
-        let (streamed_digest, streamed_size) = runtime.block_on(fetch_to_file(
-            &mirrored(&resolved.url),
-            &archive_path,
-            Duration::from_secs(900),
-            MAX_ARCHIVE_BYTES,
-        ))?;
-        let digest = verify_digest_and_size(
-            &streamed_digest,
-            streamed_size,
-            resolved.sha256.as_deref(),
-            resolved.size,
-        )?;
-        let _ = std::fs::remove_dir_all(&staging);
-        std::fs::create_dir_all(&staging).map_err(io)?;
-        let files = extract_file(&archive_path, &staging, MAX_EXTRACTED_BYTES)?;
-        let _ = std::fs::remove_file(&archive_path);
-        let staged_executable = staging.join(executable_relative(&platform));
-        if !staged_executable.is_file() {
-            return Err(fail(
-                "archive",
-                format!(
-                    "archive does not contain {}",
-                    executable_relative(&platform).display()
-                ),
-                "Choose another version or platform",
-            ));
-        }
-        if directory.exists() {
-            std::fs::remove_dir_all(&directory).map_err(io)?;
-        }
-        std::fs::rename(&staging, &directory).map_err(io)?;
-        let missing = missing_libraries(&executable);
-        let reported = if platform == host_platform().unwrap_or_default() && missing.is_empty() {
-            std::process::Command::new(&executable)
-                .arg("--version")
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        Ok((digest, files, missing, reported))
-    })();
-    let (digest, files, missing, reported) = match result {
-        Ok(values) => values,
-        Err(failure) => {
-            let _ = std::fs::remove_file(&archive_path);
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(failure.into());
-        }
     };
-    let record = InstallRecord {
-        product: "chrome-for-testing".into(),
-        version: resolved.version.clone(),
-        platform: platform.clone(),
-        url: resolved.url.clone(),
-        sha256: digest.clone(),
-        checksum_source: resolved.checksum_source.into(),
-        directory: directory.clone(),
-        executable: executable.clone(),
-    };
-    write_record(&root, CHROME_RECORD, &record)?;
     println!(
         "{}",
         json!({"schema_version":1,"status":"installed","version":resolved.version,"platform":platform,
-            "sha256":digest,"checksum_source":resolved.checksum_source,"files":files,
-            "executable":executable.to_string_lossy(),"reported_version":reported,
-            "missing_libraries":missing,
+            "sha256":installed.sha256,"checksum_source":resolved.checksum_source,"files":installed.files,
+            "executable":target.executable.to_string_lossy(),"reported_version":installed.reported_version,
+            "missing_libraries":installed.missing_libraries,
             "chrome_sandbox": rustscrapling_browser::check_sandbox_availability(),
-            "hint": if missing.is_empty() { Value::Null } else {
+            "hint": if installed.missing_libraries.is_empty() { Value::Null } else {
                 json!("Install the listed shared libraries with your OS package manager (upstream runs `playwright install-deps`, which needs root)")
             },
-            "side_effects": side_effects(&directory, &root)})
+            "side_effects": side_effects(&target.directory, &target.root)})
     );
     Ok(())
 }
@@ -980,7 +1017,7 @@ mod tests {
 
     #[test]
     fn manifest_has_pinned_builds_with_digests() {
-        for platform in ["linux64", "mac-arm64", "mac-x64", "win64"] {
+        for platform in ["linux64", "linux-arm64", "mac-arm64", "mac-x64", "win64"] {
             let resolved = pinned(platform, None).expect(platform);
             assert_eq!(resolved.sha256.as_ref().unwrap().len(), 64);
             assert!(resolved
@@ -1014,6 +1051,33 @@ mod tests {
         assert_eq!(error.kind, "archive");
         assert!(!dir.parent().unwrap().join("escape").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Linux refuses to run a file that is still open for writing (`ETXTBSY`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_version_check_waits_for_a_writer_to_close_the_executable() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let executable =
+            std::env::temp_dir().join(format!("rs-install-busy-{}", std::process::id()));
+        let _ = std::fs::remove_file(&executable);
+        let mut writer = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&executable)
+            .unwrap();
+        writer
+            .write_all(b"#!/bin/sh\necho 'chrome 1.0.0'\n")
+            .unwrap();
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(writer);
+        });
+        let reported = reported_version(&executable);
+        closer.join().unwrap();
+        std::fs::remove_file(&executable).unwrap();
+        assert_eq!(reported, "chrome 1.0.0");
     }
 
     #[test]

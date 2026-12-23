@@ -51,12 +51,10 @@
 //! - [`NetGuard::with_proxy_token`] additionally requires a per-guard random
 //!   token in `Proxy-Authorization` (407, `Proxy-Authenticate: Basic`, constant
 //!   time compare). It is offered for callers whose client can send proxy
-//!   credentials; neither shipped launch path does: Chrome's `--proxy-server`
-//!   cannot carry credentials at all, and the pinned Obscura v0.2.7 stealth
-//!   build does not send `Proxy-Authorization` for a plain-http request even
-//!   when its `--proxy` URL has userinfo (measured in CI: the guard answered
-//!   407). Both therefore rely on the owner gate above, which the token cannot
-//!   improve on for a same-uid process (D-027).
+//!   credentials; the shipped launch paths do not use it: Chrome's
+//!   `--proxy-server` cannot carry credentials at all. They rely on the owner
+//!   gate above, which the token cannot improve on for a same-uid process
+//!   (D-027).
 //!
 //! Limits of this mechanism are documented in `docs/THREAT_MODEL.md` and
 //! D-027: the guard covers what the browser sends through its network stack
@@ -453,8 +451,7 @@ impl NetGuard {
     ///
     /// For clients whose proxy configuration can carry credentials. The
     /// browser launches in this crate do not use it (Chrome cannot send proxy
-    /// credentials; the pinned Obscura build does not send them for
-    /// plain-http requests), so they rely on the peer-owner gate instead.
+    /// credentials), so they rely on the peer-owner gate instead.
     #[must_use]
     pub fn with_proxy_token(mut self) -> Self {
         self.require_token = true;
@@ -834,7 +831,7 @@ impl RunningNetGuard {
         format!("127.0.0.1:{}", self.port)
     }
 
-    /// `http://host:port`, the value of Obscura's `--proxy`.
+    /// `http://host:port`, the value of a client's proxy option.
     ///
     /// A guard started with [`NetGuard::with_proxy_token`] puts the generated
     /// credential in the URL's userinfo instead, so the client sends it as

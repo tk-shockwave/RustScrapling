@@ -31,12 +31,12 @@ const en = {
   nav: { home: "Overview", report: "Technical report", design: "Design", github: "GitHub", lang: "Language", skip: "Skip to content" },
   theme: { toDark: "Switch to dark theme", toLight: "Switch to light theme", dark: "Dark", light: "Light" },
   footer:
-    "RustScrapling is BSD-3-Clause. It reimplements Scrapling by Karim Shoair (BSD-3-Clause), pinned to v0.5. Obscura and Chrome for Testing are separate projects under their own licenses.",
+    "RustScrapling is BSD-3-Clause. It reimplements Scrapling by Karim Shoair (BSD-3-Clause), pinned to v0.5. Chrome for Testing is a separate project under its own license.",
   home: {
     title: "RustScrapling",
     description:
-      "Scrapling v0.5 rebuilt in Rust for research agents: HTTP first, a browser only when the page needs one, Chrome only for Cloudflare.",
-    lede: "Scrapling v0.5, rebuilt in Rust for research agents. One binary that tries plain HTTP first, opens a browser only when the page needs one, and starts Chrome only for Cloudflare.",
+      "Scrapling v0.5 rebuilt in Rust for research agents: HTTP first, a browser only when the page needs one.",
+    lede: "Scrapling v0.5, rebuilt in Rust for research agents. One binary that tries plain HTTP first and opens a browser only when the page needs one.",
     ctaInstall: "Install the CLI",
     ctaReport: "Read the benchmark report",
     caption: `trials succeeded across ${bench.urlCount} URLs, against ${stealthy.all.ok}/${stealthy.all.n} for upstream's StealthyFetcher. One machine, one network, ${date}.`,
@@ -59,22 +59,22 @@ const en = {
         },
         {
           name: "Browser",
-          engine: "Obscura, a headless browser written in Rust",
-          body: "When the body is thin or the page renders with JavaScript, the request moves down one rung. Obscura is the default engine here because it is much lighter than Chrome.",
+          engine: "Headless Chrome, or Lightpanda in the daemon (D-064)",
+          body: "When the body is thin or the page renders with JavaScript, the request moves down one rung. A daemon that is given a Lightpanda binary uses it first, because it is much lighter, and Chrome takes the pages it cannot read.",
           figure: `${tiers.browser} of ${tiers.ok}`,
-          figureLabel: "needed the browser tier (Obscura, or Chrome for Cloudflare pages).",
+          figureLabel: "needed a browser. Measured on 4 December 2026 with the lighter engine used then, and Chrome for Cloudflare pages.",
         },
         {
           name: "Chrome",
-          engine: "Chrome for Testing, only for Cloudflare (D-041)",
-          body: "Chrome is started only when a page shows a Cloudflare challenge. The clearance it earns is replayed over plain HTTP for the next requests to that host, so the next fetch climbs back up to rung one (D-049).",
+          engine: "Chrome, for every WAF challenge (D-061)",
+          body: "A page that shows a challenge from Cloudflare or another WAF always goes to Chrome, which waits for it to clear. The clearance it earns is replayed over plain HTTP for the next requests to that host, so the next fetch climbs back up to rung one (D-049).",
           figure: `${cold.byCategory.C.ok}/${cold.byCategory.C.n}`,
           figureLabel: "trials on the Cloudflare and bot-check pages succeeded.",
         },
         {
           name: "Headed",
           engine: "a visible Chrome window, last try (D-044)",
-          body: "If headless Chrome is refused, a headed window is the final attempt, and again only for Cloudflare. Anything that still fails comes back as a typed error, never as a challenge page dressed up as content.",
+          body: "If headless Chrome is refused, a headed window is the final attempt, and only for a challenge. Anything that still fails comes back as a typed error, never as a challenge page dressed up as content.",
         },
       ],
     },
@@ -137,9 +137,9 @@ const en = {
       tabs: { linux: "Linux / macOS", windows: "Windows", source: "From source" },
       status: "Latest release: v0.3.0 — Linux (x86_64, arm64), macOS (arm64), Windows (x86_64).",
       linux:
-        "Checks the archive against the release's SHA256SUMS, puts rustscrapling and the rscr alias in ~/.local/bin, and installs Obscura. No sudo. libxml2 2.14.6 is statically linked (zero libxml2.so dependency; Linux needs glibc 2.35+).",
+        "Checks the archive against the release's SHA256SUMS, puts rustscrapling and the rscr alias in ~/.local/bin, and installs Chrome for Testing. No sudo. libxml2 2.14.6 is statically linked (zero libxml2.so dependency; Linux needs glibc 2.35+).",
       windows:
-        "Run in PowerShell. Puts rustscrapling.exe and the rscr.exe alias in %LOCALAPPDATA%\\rustscrapling\\bin and installs Obscura. No administrator rights, zero external runtime dependencies.",
+        "Run in PowerShell. Puts rustscrapling.exe and the rscr.exe alias in %LOCALAPPDATA%\\rustscrapling\\bin and installs Chrome for Testing. No administrator rights, zero external runtime dependencies.",
       source:
         "Needs a recent Rust from rustup, plus clang, cmake and NASM (libxml2 builds statically from source). The README lists the exact packages for Ubuntu 24.04 and Debian 12; CI runs those steps verbatim.",
       ui: {
@@ -239,12 +239,12 @@ const ja: Dict = {
   nav: { home: "概要", report: "技術レポート", design: "設計", github: "GitHub", lang: "言語", skip: "本文へ移動" },
   theme: { toDark: "ダークテーマに切り替える", toLight: "ライトテーマに切り替える", dark: "Dark", light: "Light" },
   footer:
-    "RustScrapling は BSD-3-Clause です。Karim Shoair による Scrapling(BSD-3-Clause)の v0.5 を Rust で作り直したものです。Obscura と Chrome for Testing は、それぞれのライセンスに従う別のプロジェクトです。",
+    "RustScrapling は BSD-3-Clause です。Karim Shoair による Scrapling(BSD-3-Clause)の v0.5 を Rust で作り直したものです。Chrome for Testing は、独自のライセンスに従う別のプロジェクトです。",
   home: {
     ...en.home,
     description:
-      "Scrapling v0.5 を調査エージェント向けに Rust で作り直した取得ツール。まず HTTP で取り、必要なときだけブラウザを開き、Chrome は Cloudflare のときだけ使います。",
-    lede: "Scrapling v0.5 を、調査エージェントのために Rust で作り直しました。まず素の HTTP で取りに行き、ページが求めるときだけブラウザを開きます。Chrome を起動するのは Cloudflare のときだけです。",
+      "Scrapling v0.5 を調査エージェント向けに Rust で作り直した取得ツール。まず HTTP で取り、必要なときだけブラウザを開きます。",
+    lede: "Scrapling v0.5 を、調査エージェントのために Rust で作り直しました。まず素の HTTP で取りに行き、ページが求めるときだけブラウザを開きます。",
     ctaInstall: "CLI を入れる",
     ctaReport: "ベンチマークを読む",
     caption: `${bench.urlCount} の URL で成功した試行の数です。上流の StealthyFetcher は ${stealthy.all.ok}/${stealthy.all.n} でした。同じマシンと同じ回線で、${date} に計測しました。`,
@@ -268,21 +268,21 @@ const ja: Dict = {
         {
           ...en.home.ladder.rungs[1],
           name: "Browser",
-          engine: "Obscura(Rust で書かれたヘッドレスブラウザ)",
-          body: "本文が薄いときや、JavaScript で描画するページでは、1段下へ降ります。ここでの既定は Obscura です。Chrome よりずっと軽いからです。",
+          engine: "ヘッドレスの Chrome。daemon では Lightpanda も(D-064)",
+          body: "本文が薄いときや、JavaScript で描画するページでは、1段下へ降ります。Lightpanda のバイナリを指定した daemon は、ずっと軽い Lightpanda を先に使い、読めなかったページを Chrome に渡します。",
           figure: `${tiers.browser} / ${tiers.ok}`,
-          figureLabel: "ブラウザの段まで必要だった数(Obscura。Cloudflare のページでは Chrome)。",
+          figureLabel: "ブラウザが必要だった数。2026年12月4日の計測で、当時は Chrome より軽いエンジンを使い、Cloudflare のページだけ Chrome で開きました。",
         },
         {
           ...en.home.ladder.rungs[2],
-          engine: "Chrome for Testing。Cloudflare のときだけ(D-041)",
-          body: "Chrome を起動するのは、Cloudflare のチャレンジが出たときだけです。そこで得た通行の許可は、同じホストへの次の要求で素の HTTP に載せ直します。だから次の取得は、また1段目に戻ります(D-049)。",
+          engine: "Chrome。WAF のチャレンジはすべてここ(D-061)",
+          body: "Cloudflare などの WAF のチャレンジが出たページは、必ず Chrome で開き、解けるのを待ちます。そこで得た通行の許可は、同じホストへの次の要求で素の HTTP に載せ直します。だから次の取得は、また1段目に戻ります(D-049)。",
           figureLabel: "Cloudflare とボット検査のページで成功した試行。",
         },
         {
           ...en.home.ladder.rungs[3],
           engine: "画面に出す Chrome。最後の手段(D-044)",
-          body: "ヘッドレスの Chrome が拒まれたら、画面に出す Chrome で最後にもう一度だけ試します。これも Cloudflare のときだけです。それでも失敗したら型の付いたエラーを返し、チャレンジ画面を本文に見せかけて返すことはありません。",
+          body: "ヘッドレスの Chrome が拒まれたら、画面に出す Chrome で最後にもう一度だけ試します。これもチャレンジのときだけです。それでも失敗したら型の付いたエラーを返し、チャレンジ画面を本文に見せかけて返すことはありません。",
         },
       ],
     },
@@ -347,9 +347,9 @@ const ja: Dict = {
       tabs: { linux: "Linux / macOS", windows: "Windows", source: "ソースから" },
       status: "最新リリース: v0.3.0 — Linux (x86_64, arm64)、macOS (arm64)、Windows (x86_64)。",
       linux:
-        "リリースの SHA256SUMS で書庫を検査し、rustscrapling と短縮エイリアス rscr を ~/.local/bin に置いて Obscura を入れます。sudo は不要です。libxml2 2.14.6 を静的リンク済み(libxml2.so 依存なし、Linux は glibc 2.35 以上)。",
+        "リリースの SHA256SUMS で書庫を検査し、rustscrapling と短縮エイリアス rscr を ~/.local/bin に置いて Chrome for Testing を入れます。sudo は不要です。libxml2 2.14.6 を静的リンク済み(libxml2.so 依存なし、Linux は glibc 2.35 以上)。",
       windows:
-        "PowerShell で実行します。rustscrapling.exe と rscr.exe を %LOCALAPPDATA%\\rustscrapling\\bin に置き、Obscura を入れます。管理者権限も外部ランタイム依存も不要です。",
+        "PowerShell で実行します。rustscrapling.exe と rscr.exe を %LOCALAPPDATA%\\rustscrapling\\bin に置き、Chrome for Testing を入れます。管理者権限も外部ランタイム依存も不要です。",
       source:
         "rustup の新しい Rust と、clang、cmake、NASM が必要です(libxml2 はソースから静的ビルドします)。Ubuntu 24.04 と Debian 12 で入れるパッケージは README にあり、CI も同じ手順で動かしています。",
       ui: {
@@ -448,11 +448,11 @@ const zh: Dict = {
   nav: { home: "概览", report: "技术报告", design: "设计", github: "GitHub", lang: "语言", skip: "跳到正文" },
   theme: { toDark: "切换到深色主题", toLight: "切换到浅色主题", dark: "Dark", light: "Light" },
   footer:
-    "RustScrapling 采用 BSD-3-Clause 许可。它用 Rust 重新实现了 Karim Shoair 的 Scrapling(BSD-3-Clause),对应版本 v0.5。Obscura 与 Chrome for Testing 是遵循各自许可的独立项目。",
+    "RustScrapling 采用 BSD-3-Clause 许可。它用 Rust 重新实现了 Karim Shoair 的 Scrapling(BSD-3-Clause),对应版本 v0.5。Chrome for Testing 是遵循自身许可的独立项目。",
   home: {
     ...en.home,
-    description: "为研究型智能体用 Rust 重写的 Scrapling v0.5:先用 HTTP 抓取，页面需要时才开浏览器，只有 Cloudflare 才启动 Chrome。",
-    lede: "为研究型智能体用 Rust 重写的 Scrapling v0.5。先用纯 HTTP 抓取，页面需要时才打开浏览器，只有遇到 Cloudflare 才启动 Chrome。全部装在一个二进制文件里。",
+    description: "为研究型智能体用 Rust 重写的 Scrapling v0.5:先用 HTTP 抓取，页面需要时才开浏览器。",
+    lede: "为研究型智能体用 Rust 重写的 Scrapling v0.5。先用纯 HTTP 抓取，页面需要时才打开浏览器。全部装在一个二进制文件里。",
     ctaInstall: "安装 CLI",
     ctaReport: "阅读基准测试报告",
     caption: `在 ${bench.urlCount} 个 URL 上成功的试验次数。上游 StealthyFetcher 为 ${stealthy.all.ok}/${stealthy.all.n}。同一台机器、同一网络，测于 ${date}。`,
@@ -475,21 +475,21 @@ const zh: Dict = {
         },
         {
           ...en.home.ladder.rungs[1],
-          engine: "Obscura,用 Rust 编写的无头浏览器",
-          body: "正文太少或页面依赖 JavaScript 渲染时，请求下降一层。这里默认使用 Obscura,因为它比 Chrome 轻得多。",
+          engine: "无头 Chrome,daemon 中也可用 Lightpanda(D-064)",
+          body: "正文太少或页面依赖 JavaScript 渲染时，请求下降一层。指定了 Lightpanda 的 daemon 先用轻得多的它打开，读不了的页面再交给 Chrome。",
           figure: `${tiers.browser} / ${tiers.ok}`,
-          figureLabel: "次需要浏览器层(Obscura;Cloudflare 页面用 Chrome)。",
+          figureLabel: "次需要浏览器。2026 年 12 月 4 日测量，当时使用较轻的引擎,Cloudflare 页面用 Chrome。",
         },
         {
           ...en.home.ladder.rungs[2],
-          engine: "Chrome for Testing,仅用于 Cloudflare(D-041)",
-          body: "只有页面出现 Cloudflare 质询时才启动 Chrome。拿到的通行凭证会在之后对同一主机的请求中通过纯 HTTP 复用，所以下一次抓取又回到第一层(D-049)。",
+          engine: "Chrome,处理所有 WAF 质询(D-061)",
+          body: "出现 Cloudflare 等 WAF 质询的页面始终交给 Chrome,并等待质询通过。拿到的通行凭证会在之后对同一主机的请求中通过纯 HTTP 复用，所以下一次抓取又回到第一层(D-049)。",
           figureLabel: "Cloudflare 与机器人检测页面上的成功次数。",
         },
         {
           ...en.home.ladder.rungs[3],
           engine: "有界面的 Chrome 窗口，最后一搏(D-044)",
-          body: "无头 Chrome 被拒绝时，最后用有界面的窗口再试一次，同样只针对 Cloudflare。仍然失败就返回带类型的错误，绝不把质询页面伪装成正文。",
+          body: "无头 Chrome 被拒绝时，最后用有界面的窗口再试一次，同样只针对质询。仍然失败就返回带类型的错误，绝不把质询页面伪装成正文。",
         },
       ],
     },
@@ -553,8 +553,8 @@ const zh: Dict = {
       title: "一个二进制，再加一个浏览器。",
       tabs: { linux: "Linux / macOS", windows: "Windows", source: "从源码" },
       status: "最新版本: v0.3.0 — Linux (x86_64, arm64)、macOS (arm64)、Windows (x86_64)。",
-      linux: "用发布页的 SHA256SUMS 校验压缩包，把 rustscrapling 与短别名 rscr 放进 ~/.local/bin 并安装 Obscura。无需 sudo。已静态链接 libxml2 2.14.6(零 libxml2.so 依赖，Linux 需 glibc 2.35 以上)。",
-      windows: "在 PowerShell 中运行。把 rustscrapling.exe 与 rscr.exe 放进 %LOCALAPPDATA%\\rustscrapling\\bin 并安装 Obscura。无需管理员权限，无外部运行时依赖。",
+      linux: "用发布页的 SHA256SUMS 校验压缩包，把 rustscrapling 与短别名 rscr 放进 ~/.local/bin 并安装 Chrome for Testing。无需 sudo。已静态链接 libxml2 2.14.6(零 libxml2.so 依赖，Linux 需 glibc 2.35 以上)。",
+      windows: "在 PowerShell 中运行。把 rustscrapling.exe 与 rscr.exe 放进 %LOCALAPPDATA%\\rustscrapling\\bin 并安装 Chrome for Testing。无需管理员权限，无外部运行时依赖。",
       source:
         "需要 rustup 安装的较新 Rust，以及 clang、cmake 和 NASM(libxml2 从源码静态编译)。Ubuntu 24.04 与 Debian 12 的具体软件包列在 README 中，CI 按同样步骤运行。",
       ui: {

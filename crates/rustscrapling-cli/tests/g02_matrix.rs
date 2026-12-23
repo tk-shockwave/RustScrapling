@@ -4,8 +4,8 @@
 //! fixtures. The operation x path table these tests fill is
 //! `docs/compat/G02_MATRIX.md`.
 //!
-//! Browser cells use Obscura (`RUSTSCRAPLING_OBSCURA_PATH`, installed by the CI
-//! `linux` job). Without it the same calls must still return typed errors, so
+//! Browser cells use Chrome (`RUSTSCRAPLING_CHROME_PATH`, set by the CI `linux`
+//! job). Without it the same calls must still return typed errors, so
 //! the suite stays runnable on a machine with no browser.
 
 use serde_json::{json, Value};
@@ -613,30 +613,30 @@ fn mcp_error_kind(result: &Value) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Obscura (the browser the CI `linux` job installs)
+// Chrome (`RUSTSCRAPLING_CHROME_PATH`, set by the CI `linux` job)
 // ---------------------------------------------------------------------------
 
-struct Obscura {
+struct Chrome {
     runtime: tokio::runtime::Runtime,
     client: Option<rustscrapling_browser::BrowserClient>,
     executable: PathBuf,
 }
 
-impl Obscura {
+impl Chrome {
     fn start() -> Option<Self> {
-        let executable = PathBuf::from(std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH")?);
+        let executable = PathBuf::from(std::env::var_os("RUSTSCRAPLING_CHROME_PATH")?);
         assert!(
             executable.is_file(),
-            "RUSTSCRAPLING_OBSCURA_PATH={} is not a file",
+            "RUSTSCRAPLING_CHROME_PATH={} is not a file",
             executable.display()
         );
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
             .expect("build the test runtime");
-        let options = rustscrapling_browser::ObscuraOptions::new(executable.clone());
-        let launch = rustscrapling_browser::BrowserClient::launch_obscura(options);
-        let client = runtime.block_on(launch).expect("Obscura must start");
+        let options = rustscrapling_browser::LaunchOptions::new(executable.clone());
+        let launch = rustscrapling_browser::BrowserClient::launch(options);
+        let client = runtime.block_on(launch).expect("Chrome must start");
         Some(Self {
             runtime,
             client: Some(client),
@@ -645,7 +645,7 @@ impl Obscura {
     }
 
     fn endpoint(&self) -> String {
-        let running = self.client.as_ref().expect("running Obscura");
+        let running = self.client.as_ref().expect("running Chrome");
         running.cdp_endpoint().to_owned()
     }
 
@@ -654,7 +654,7 @@ impl Obscura {
     }
 }
 
-impl Drop for Obscura {
+impl Drop for Chrome {
     fn drop(&mut self) {
         if let Some(client) = self.client.take() {
             let _ = self.runtime.block_on(client.shutdown());
@@ -664,10 +664,10 @@ impl Drop for Obscura {
 
 fn skip(test: &str) {
     let mut log = std::io::stderr();
-    let _ = writeln!(log, "{test}: skipped without RUSTSCRAPLING_OBSCURA_PATH");
+    let _ = writeln!(log, "{test}: skipped without RUSTSCRAPLING_CHROME_PATH");
 }
 
-/// Browser tests run one at a time: several Obscura launches in parallel on a
+/// Browser tests run one at a time: several Chrome launches in parallel on a
 /// small CI runner starve each other and the browser tests of other crates.
 static BROWSER_SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -677,8 +677,6 @@ fn browser_slot() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|error| error.into_inner())
 }
 
-/// Obscura cannot read or write CDP storage state; the tool must refuse with a
-/// typed browser error and must not create the file.
 /// The browser tools refuse a state directory that is not private (0700).
 fn private_state_dir(root: &Path) -> PathBuf {
     let dir = root.join("states");
@@ -806,15 +804,15 @@ fn exercise_browser_tools_without_browser<C: Tools>(client: &mut C, origin: &Ori
     }
 }
 
-fn exercise_browser_tools<C: Tools>(client: &mut C, origin: &Origin, obscura: &Obscura) {
-    let opened = json!({"session_id": "g02-browser", "cdp_url": obscura.endpoint()});
+fn exercise_browser_tools<C: Tools>(client: &mut C, origin: &Origin, chrome: &Chrome) {
+    let opened = json!({"session_id": "g02-browser", "cdp_url": chrome.endpoint()});
     let opened = client.call_tool("browser_open", opened);
     assert_eq!(opened["isError"], false, "{opened}");
     assert_eq!(opened["structuredContent"]["session_type"], "stealthy");
 
     let once = json!({
         "url": origin.url("/fetch-once"),
-        "cdp_url": obscura.endpoint(),
+        "cdp_url": chrome.endpoint(),
         "extraction_type": "text",
         "main_content_only": false,
     });
@@ -884,14 +882,12 @@ fn exercise_browser_tools<C: Tools>(client: &mut C, origin: &Origin, obscura: &O
     let images = blocks.iter().filter(|b| b["type"] == "image").count();
     assert_eq!(images, 1, "{shot}");
 
-    // Obscura has no DOMStorage domain; save/load go through
-    // `Runtime.evaluate` for localStorage (D-022) and round-trip.
     let save = json!({"session_id": "g02-browser", "path": "g02-state.json"});
     let saved = client.call_tool("browser_save_state", save);
     assert_eq!(saved["isError"], false, "{saved}");
     assert_eq!(saved["structuredContent"]["saved"], true, "{saved}");
     assert_eq!(
-        saved["structuredContent"]["local_storage_via"], "runtime_evaluate",
+        saved["structuredContent"]["local_storage_via"], "cdp",
         "{saved}"
     );
     let load = json!({"session_id": "g02-browser", "path": "g02-state.json"});
@@ -907,17 +903,17 @@ fn exercise_all_tools<C: Tools>(
     client: &mut C,
     origin: &Origin,
     state_dir: &Path,
-    obscura: Option<&Obscura>,
+    chrome: Option<&Chrome>,
 ) {
     check_tool_catalog(client);
     exercise_http_and_session_tools(client, origin);
-    match obscura {
+    match chrome {
         None => exercise_browser_tools_without_browser(client, origin),
         Some(browser) => exercise_browser_tools(client, origin, browser),
     }
     // With a browser the state round-trips through a private file (D-022);
     // without one nothing may be written.
-    assert_eq!(state_dir.join("g02-state.json").exists(), obscura.is_some());
+    assert_eq!(state_dir.join("g02-state.json").exists(), chrome.is_some());
 }
 
 // ---------------------------------------------------------------------------
@@ -945,7 +941,7 @@ fn cli_single_shot_operations_and_typed_errors() {
     assert!(markdown.contains("marker /article"), "{markdown}");
 
     // The page is thin and fills a paragraph from a script, so `auto` renders
-    // it when the deployment has a browser (Obscura or Chrome on PATH) and
+    // it when the deployment has a browser (an installed Chrome) and
     // answers over HTTP when it has none. Either way the article arrives.
     let auto = json_ok(&run_cli(&["auto", &article], &state));
     assert_eq!(auto["status"], 200);
@@ -1143,13 +1139,13 @@ fn relocate_from_storage(state: &Path, target: &str, storage: &str) -> Value {
     json_ok(&relocated)
 }
 
-/// Browser acquisition through the CLI itself with the same Obscura the MCP
+/// Browser acquisition through the CLI itself with the same Chrome the MCP
 /// tests attach to, plus the typed error for a browser that cannot start.
 #[test]
-fn cli_browser_tier_commands_use_obscura() {
+fn cli_browser_tier_commands_use_chrome() {
     let _slot = browser_slot();
-    let Some(browser) = Obscura::start() else {
-        skip("cli_browser_tier_commands_use_obscura");
+    let Some(browser) = Chrome::start() else {
+        skip("cli_browser_tier_commands_use_chrome");
         return;
     };
     let origin = Origin::new();
@@ -1164,7 +1160,7 @@ fn cli_browser_tier_commands_use_obscura() {
             "--tier",
             "browser",
             &page,
-            "--obscura-path",
+            "--chrome-path",
             &executable,
         ],
         &state,
@@ -1180,7 +1176,7 @@ fn cli_browser_tier_commands_use_obscura() {
             "--tier",
             "stealth",
             &page,
-            "--obscura-path",
+            "--chrome-path",
             &executable,
         ],
         &state,
@@ -1195,7 +1191,7 @@ fn cli_browser_tier_commands_use_obscura() {
             "--tier",
             "browser",
             &page,
-            "--obscura-path",
+            "--chrome-path",
             "/missing",
         ],
         &state,
@@ -1233,11 +1229,11 @@ fn daemon_ipc_operations_and_restart_are_typed() {
     assert_eq!(json_ok(&posted)["status"], 200);
 
     // The browser tier through the daemon: without a per-request browser
-    // option the daemon owns the browser (`RUSTSCRAPLING_OBSCURA_PATH` in CI,
-    // or a system Chrome/Obscura binary if installed on the host).
+    // option the daemon owns the browser (`RUSTSCRAPLING_CHROME_PATH` in CI,
+    // or a system Chrome if installed on the host).
     let page = origin.url("/daemon-browser-tier");
     let fetched = run_cli(&["auto", "--tier", "browser", &page], &state);
-    if std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH").is_some() || fetched.status.success() {
+    if std::env::var_os("RUSTSCRAPLING_CHROME_PATH").is_some() || fetched.status.success() {
         let fetched = json_ok(&fetched);
         assert_eq!(fetched["tier"], "browser", "{fetched}");
         assert_eq!(fetched["status"], 200, "{fetched}");
@@ -1354,11 +1350,11 @@ fn daemon_ipc_operations_and_restart_are_typed() {
 }
 
 /// Browser session tools hosted by the daemon and driven from separate CLI
-/// processes (session open/fetch/tool/close), with Obscura as the browser.
+/// processes (session open/fetch/tool/close), with Chrome as the browser.
 #[test]
 fn daemon_hosts_browser_session_tools() {
     let _slot = browser_slot();
-    let Some(browser) = Obscura::start() else {
+    let Some(browser) = Chrome::start() else {
         skip("daemon_hosts_browser_session_tools");
         return;
     };
@@ -1423,17 +1419,12 @@ fn daemon_hosts_browser_session_tools() {
     let shot = json_ok(&run_tool(&state, "browser_screenshot", extract_args));
     assert_eq!(shot["result"][0]["type"], "image", "{shot}");
 
-    // Obscura has no DOMStorage domain; the save falls back to
-    // `Runtime.evaluate` for localStorage (D-022) and says so.
     let save = json_ok(&run_cli(
         &["daemon", "session", "save-state", "tab", "g02.json"],
         &state,
     ));
     assert_eq!(save["result"]["saved"], true, "{save}");
-    assert_eq!(
-        save["result"]["local_storage_via"], "runtime_evaluate",
-        "{save}"
-    );
+    assert_eq!(save["result"]["local_storage_via"], "cdp", "{save}");
 
     json_ok(&run_cli(&["daemon", "session", "close", "tab"], &state));
     let closed = json_ok(&run_cli(&["daemon", "session", "list"], &state));
@@ -1448,7 +1439,7 @@ fn daemon_hosts_browser_session_tools() {
 #[test]
 fn mcp_stdio_serves_all_tools() {
     let _slot = browser_slot();
-    let browser = Obscura::start();
+    let browser = Chrome::start();
     let origin = Origin::new();
     let root = temp_root("stdio");
     let state_dir = private_state_dir(&root);
@@ -1470,7 +1461,7 @@ fn mcp_stdio_serves_all_tools() {
 #[test]
 fn mcp_http_serves_all_tools_and_rejects_bad_auth() {
     let _slot = browser_slot();
-    let browser = Obscura::start();
+    let browser = Chrome::start();
     let origin = Origin::new();
     let root = temp_root("http");
     let state_dir = private_state_dir(&root);
@@ -1503,11 +1494,14 @@ fn mcp_http_serves_all_tools_and_rejects_bad_auth() {
 }
 
 /// Eight clients in parallel against one daemon: no crosstalk, no deadlock and
-/// no descriptor growth. The counters are written to the real stderr so the
-/// concurrency evidence stays in the CI log (libtest swallows `println!`).
+/// no descriptor growth. The first round starts the daemon's browsers, which
+/// stay open for later requests, so growth is counted over the second. The
+/// counters are written to the real stderr so the concurrency evidence stays
+/// in the CI log (libtest swallows `println!`).
 #[test]
 fn concurrent_clients_share_one_daemon_without_crosstalk() {
     const CLIENTS: usize = 8;
+    const ROUNDS: usize = 2;
     let origin = Origin::new();
     let root = temp_root("concurrent");
     let state = root.join("private").join("daemon.json");
@@ -1522,61 +1516,65 @@ fn concurrent_clients_share_one_daemon_without_crosstalk() {
     let status = daemon_status(&state);
     let pid = status["daemon"]["status"]["pid"].as_u64().unwrap_or(0);
     let before = status["daemon"]["status"]["requests"].as_u64().unwrap_or(0);
-    let fds_before = open_fd_count(pid);
     let started = Instant::now();
 
-    let mut threads = Vec::new();
-    for index in 0..CLIENTS {
-        let state = state.clone();
-        let addr = origin.addr.clone();
-        let shared = shared.clone();
-        threads.push(std::thread::spawn(move || {
-            let marker = format!("/unique/plain-{index}");
-            let url = format!("http://{addr}{marker}");
-            let fetched = json_ok(&run_cli(&["auto", "--tier", "http", &url], &state));
-            assert_eq!(fetched["status"], 200);
-            let text = text_of(&fetched["content"]["text"]);
-            assert!(text.contains(&marker), "plain {index}: {fetched}");
+    let mut fds_before = None;
+    for round in 0..ROUNDS {
+        fds_before = open_fd_count(pid);
+        let mut threads = Vec::new();
+        for index in 0..CLIENTS {
+            let state = state.clone();
+            let addr = origin.addr.clone();
+            let shared = shared.clone();
+            threads.push(std::thread::spawn(move || {
+                let marker = format!("/unique/plain-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let fetched = json_ok(&run_cli(&["auto", "--tier", "http", &url], &state));
+                assert_eq!(fetched["status"], 200);
+                let text = text_of(&fetched["content"]["text"]);
+                assert!(text.contains(&marker), "plain {index}: {fetched}");
 
-            let marker = format!("/unique/session-{index}");
-            let url = format!("http://{addr}{marker}");
-            let sessioned = run_cli(&["daemon", "session", "request", &shared, &url], &state);
-            let sessioned = json_ok(&sessioned);
-            assert_eq!(sessioned["result"]["status"], 200);
-            let text = text_of(&sessioned["result"]["content"][0]);
-            assert!(text.contains(&marker), "session {index}: {sessioned}");
+                let marker = format!("/unique/session-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let sessioned = run_cli(&["daemon", "session", "request", &shared, &url], &state);
+                let sessioned = json_ok(&sessioned);
+                assert_eq!(sessioned["result"]["status"], 200);
+                let text = text_of(&sessioned["result"]["content"][0]);
+                assert!(text.contains(&marker), "session {index}: {sessioned}");
 
-            let marker = format!("/unique/tool-{index}");
-            let url = format!("http://{addr}{marker}");
-            let arguments = json!({"url": url, "extraction_type": "text"});
-            let arguments = arguments.to_string();
-            let tool = json_ok(&run_tool(&state, "make_request", &arguments));
-            assert_eq!(tool["result"]["status"], 200);
-            let text = text_of(&tool["result"]["content"][0]);
-            assert!(text.contains(&marker), "tool {index}: {tool}");
+                let marker = format!("/unique/tool-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let arguments = json!({"url": url, "extraction_type": "text"});
+                let arguments = arguments.to_string();
+                let tool = json_ok(&run_tool(&state, "make_request", &arguments));
+                assert_eq!(tool["result"]["status"], 200);
+                let text = text_of(&tool["result"]["content"][0]);
+                assert!(text.contains(&marker), "tool {index}: {tool}");
 
-            let marker = format!("/unique/tier-{index}");
-            let url = format!("http://{addr}{marker}");
-            let auto = json_ok(&run_cli(&["auto", &url], &state));
-            assert_eq!(auto["status"], 200);
-            let text = text_of(&auto["content"]["text"]);
-            assert!(text.contains(&marker), "auto {index}: {auto}");
-        }));
-    }
-    for thread in threads {
-        thread.join().expect("a concurrent client panicked");
+                let marker = format!("/unique/tier-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let auto = json_ok(&run_cli(&["auto", &url], &state));
+                assert_eq!(auto["status"], 200);
+                let text = text_of(&auto["content"]["text"]);
+                assert!(text.contains(&marker), "auto {index}: {auto}");
+            }));
+        }
+        for thread in threads {
+            thread.join().expect("a concurrent client panicked");
+        }
     }
     let elapsed = started.elapsed();
 
     let status = daemon_status(&state);
     let requests = status["daemon"]["status"]["requests"].as_u64().unwrap_or(0);
     let fds_after = open_fd_count(pid);
-    let operations = CLIENTS * 4;
-    let expected = before + (CLIENTS * 2) as u64;
+    let operations = ROUNDS * CLIENTS * 4;
+    let expected = before + (ROUNDS * CLIENTS * 2) as u64;
     assert!(requests >= expected, "{requests} requests after {before}");
     if let (Some(before), Some(after)) = (fds_before, fds_after) {
+        // One leaked descriptor per client would already reach this.
         let limit = before + CLIENTS;
-        assert!(after <= limit, "descriptor growth: {before} -> {after}");
+        assert!(after < limit, "descriptor growth: {before} -> {after}");
     }
     assert!(elapsed < Duration::from_secs(180), "took {elapsed:?}");
     let mut log = std::io::stderr();

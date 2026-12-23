@@ -37,7 +37,6 @@ RustScrapling は配備済みのバイナリを読むだけで使います(ビ�
 | 環境変数 | 既定 |
 |---|---|
 | `RUSTSCRAPLING_BIN` | `/home/inouemasaki/services/research-stack/bin/rustscrapling` |
-| `RUSTSCRAPLING_OBSCURA_PATH` | `/home/inouemasaki/services/research-stack/bin/obscura` |
 | `RUSTSCRAPLING_CHROME_PATH` | `/home/inouemasaki/services/research-stack/chrome/chrome-156.0.8078.80-linux64/chrome-linux64/chrome` |
 | `BENCH_VENV` | `_workspace/bench-venv`(リポジトリの親をたどって探す) |
 

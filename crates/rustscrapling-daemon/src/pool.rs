@@ -1,6 +1,5 @@
 //! Bounded warm browser-context pool with speculative pre-warm, idle TTL
-//! reaping, crash/unhealthy eviction, and lock-free atomic telemetry
-//! (De-Obscura Pillar B).
+//! reaping, crash/unhealthy eviction, and lock-free atomic telemetry.
 
 use crate::protocol::WarmPoolStatus;
 use std::collections::{HashMap, VecDeque};
@@ -111,8 +110,6 @@ pub fn sample_process_rss_mib() -> Option<u64> {
 pub const DEFAULT_CHROME_RSS_WEIGHT_MIB: u64 = 250;
 /// Default estimated per-slot RSS weight (MiB) for external Lightpanda 1.0 CDP slots.
 pub const DEFAULT_LIGHTPANDA_RSS_WEIGHT_MIB: u64 = 40;
-/// Default estimated per-slot RSS weight (MiB) for Obscura slots.
-pub const DEFAULT_OBSCURA_RSS_WEIGHT_MIB: u64 = 180;
 /// Default conservative estimated per-slot RSS weight (MiB) for unrecognized backends.
 pub const DEFAULT_FALLBACK_RSS_WEIGHT_MIB: u64 = 250;
 
@@ -123,7 +120,6 @@ pub const DEFAULT_FALLBACK_RSS_WEIGHT_MIB: u64 = 250;
 pub struct BackendRssWeights {
     pub chrome_mib: u64,
     pub lightpanda_mib: u64,
-    pub obscura_mib: u64,
     pub default_mib: u64,
 }
 
@@ -132,7 +128,6 @@ impl Default for BackendRssWeights {
         Self {
             chrome_mib: DEFAULT_CHROME_RSS_WEIGHT_MIB,
             lightpanda_mib: DEFAULT_LIGHTPANDA_RSS_WEIGHT_MIB,
-            obscura_mib: DEFAULT_OBSCURA_RSS_WEIGHT_MIB,
             default_mib: DEFAULT_FALLBACK_RSS_WEIGHT_MIB,
         }
     }
@@ -146,8 +141,6 @@ impl BackendRssWeights {
             || backend_kind.eq_ignore_ascii_case("lightpanda-cdp")
         {
             self.lightpanda_mib
-        } else if backend_kind.eq_ignore_ascii_case("obscura") {
-            self.obscura_mib
         } else if backend_kind.eq_ignore_ascii_case("chrome")
             || backend_kind.eq_ignore_ascii_case("chromium")
             || backend_kind.eq_ignore_ascii_case("cdp")

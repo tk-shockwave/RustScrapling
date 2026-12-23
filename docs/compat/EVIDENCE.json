@@ -66,14 +66,14 @@
       "tests": [
         "crates/rustscrapling-mcp/tests/browser_options.rs::browser_session_and_fetch_options_take_effect",
         "crates/rustscrapling-mcp/tests/session_reuse_chrome_e2e.rs::headed_session_is_reused_across_rounds",
-        "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::browser_open_accepts_the_settings_obscura_supports",
+        "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::browser_open_applies_the_settings_chrome_supports",
         "crates/rustscrapling-mcp/tests/additional_args_cdp.rs::browser_open_gives_the_session_page_the_additional_args",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::browser_open_accepts_an_authenticated_proxy_without_echoing_it",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::proxy_dictionary_authentication_is_a_typed_unsupported_error",
         "crates/rustscrapling-browser/tests/proxy_auth_chrome_e2e.rs::chrome_answers_a_proxy_challenge_with_the_launch_credentials",
         "crates/rustscrapling-browser/tests/proxy_auth_mock.rs::proxy_credentials_are_supplied_only_in_the_auth_response"
       ],
-      "notes": "セッションはこの呼び出しで起動し、timezone_id は適用結果をページから読み戻して確認する(D-017)。additional_args(Playwright のコンテキストオプション)はブラウザ層の parse_additional_args/apply_additional_args に渡し、セッション設定を適用した後に重ねる(上流 _base.py の _context_options.update(...) と同じ順序で、同じキーは additional_args が勝つ)。CDP で表現できる13キーだけを適用し、それ以外はキー名入りの unsupported_option。proxy は construct_proxy_dict で検証し、資格情報は CDP Fetch.authRequired(handleAuthRequests + urlPattern *)への応答としてのみ供給する(Chrome は空 patterns と handleAuthRequests の同時指定を拒否するため、認証時は全要求が停止→モニタが続行。件数は InterceptionCounts で実測可能)。資格情報はセッション設定に載せず(list_sessions が返す settings は上流同様スカラーだけ)、ラダーでエンジンを切り替えるときは Engine::Browser.proxy で引き継ぐ。cdp_url(接続先ブラウザ)との併用と Obscura は型付き unsupported_option(Obscura は既定計画で避ける)。"
+      "notes": "セッションはこの呼び出しで起動し、timezone_id は適用結果をページから読み戻して確認する(D-017)。additional_args(Playwright のコンテキストオプション)はブラウザ層の parse_additional_args/apply_additional_args に渡し、セッション設定を適用した後に重ねる(上流 _base.py の _context_options.update(...) と同じ順序で、同じキーは additional_args が勝つ)。CDP で表現できる13キーだけを適用し、それ以外はキー名入りの unsupported_option。proxy は construct_proxy_dict で検証し、資格情報は CDP Fetch.authRequired(handleAuthRequests + urlPattern *)への応答としてのみ供給する(Chrome は空 patterns と handleAuthRequests の同時指定を拒否するため、認証時は全要求が停止→モニタが続行。件数は InterceptionCounts で実測可能)。資格情報はセッション設定に載せず(list_sessions が返す settings は上流同様スカラーだけ)。cdp_url(接続先ブラウザ)との併用は型付き unsupported_option。"
     },
     {
       "kind": "mcp_tool",
@@ -83,7 +83,7 @@
       "tests": [
         "crates/rustscrapling-mcp/tests/browser_options.rs::browser_session_and_fetch_options_take_effect",
         "crates/rustscrapling-mcp/tests/runtime.rs::browser_get_and_session_if_chrome_is_available",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::session_open_fetch_extract_and_screenshot",
+        "crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::session_open_fetch_extract_and_screenshot",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::session_fetch_rejects_a_session_of_the_wrong_engine"
       ],
       "notes": "セッションのタブで遷移→待機→抽出し、リクエスト単位の上書き(wait/timeout/google_search/network_idle/load_dom/disable_resources/wait_selector(+state)/extra_headers/blocked_domains/solve_cloudflare/pierce_shadow)を適用後に解除する。session_id は必須(upstream の既定セッション解決は MCP 契約に無い)。`solve_cloudflare` の検出は単体テスト、解除失敗は typed `blocked` で止まる(実 Cloudflare ページは CI に無い)。`additional_args` は上流契約どおり `browser_open`/`browser_fetch_once` の引数で、セッションのページには開いた時に適用済み。ラダーで Chrome へ切り替えるときは `browser_open` の `additional_args` を付け直して開く。"
@@ -95,14 +95,14 @@
       "rust": "RuntimeBackend::browser_once",
       "tests": [
         "crates/rustscrapling-mcp/tests/browser_options.rs::browser_session_and_fetch_options_take_effect",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::fetch_once_renders_javascript",
+        "crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::fetch_once_renders_javascript",
         "crates/rustscrapling-mcp/tests/additional_args_cdp.rs::additional_args_are_applied_after_the_session_settings",
         "crates/rustscrapling-mcp/tests/additional_args_cdp.rs::refused_additional_args_name_themselves_before_the_browser",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::browser_fetch_once_accepts_an_authenticated_proxy_without_echoing_it",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::an_invalid_proxy_is_refused_before_the_browser_starts",
         "crates/rustscrapling-browser/tests/proxy_auth_chrome_e2e.rs::the_fetch_path_reports_the_proxied_page"
       ],
-      "notes": "solve_cloudflare・pierce_shadow・disable_resources などは実装済み。additional_args は browser_open と同じ経路(セッション設定の後に適用、未知キーはキー名入りの unsupported_option、値の型違いは invalid_arguments)で、拒否はブラウザ起動より前に返る。proxy は上流 PlaywrightConfig.__post_init__ と同じく construct_proxy_dict で起動前に検証し、資格情報は CDP Fetch.authRequired への応答としてのみ供給する(argv・履歴・エラー・セッション設定に出さない。辞書の server に userinfo が入っていたら型付きで拒否)。資格情報付き proxy は Chrome 経路で動作し、Obscura は Fetch.authRequired を持たないため型付き unsupported_option、既定の計画は Chrome を優先する。"
+      "notes": "solve_cloudflare・pierce_shadow・disable_resources などは実装済み。additional_args は browser_open と同じ経路(セッション設定の後に適用、未知キーはキー名入りの unsupported_option、値の型違いは invalid_arguments)で、拒否はブラウザ起動より前に返る。proxy は上流 PlaywrightConfig.__post_init__ と同じく construct_proxy_dict で起動前に検証し、資格情報は CDP Fetch.authRequired への応答としてのみ供給する(argv・履歴・エラー・セッション設定に出さない。辞書の server に userinfo が入っていたら型付きで拒否)。"
     },
     {
       "kind": "mcp_tool",
@@ -157,10 +157,9 @@
         "crates/rustscrapling-browser/src/state.rs::a_written_file_is_the_playwright_shape_and_round_trips",
         "crates/rustscrapling-browser/src/state.rs::an_encoded_indexed_db_value_is_refused_by_name",
         "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_roundtrips_through_dom_storage_on_chrome",
-        "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_restores_multiple_origins_and_indexed_db_on_chrome",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::state_roundtrips_through_runtime_evaluate"
+        "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_restores_multiple_origins_and_indexed_db_on_chrome"
       ],
-      "notes": "Playwright の `storage_state` 形 `{cookies, origins:[{origin, localStorage, indexedDB}]}` で、cookie とセッションが commit した全 origin の localStorage/IndexedDB を保存する(sessionStorage は保存しない)。`DOMStorage` は frame が表示中の origin しか扱えないため、他の origin はローカル文書タブ(`Fetch.fulfillRequest` で空文書、他の要求は Abort)で読み、外部へは送らない。IndexedDB は CDP の `IndexedDB` ドメインに書き込みコマンドが無いためページ内 API で収集し、JSON 非表現値と Playwright の `*Encoded` は型付き拒否(無言の欠落なし)。`DOMStorage`/`Storage.getStorageKeyForFrame` が無いエンジン(Obscura v0.2.7)では `Runtime.evaluate` へ切り替え、応答の `local_storage_via` が経路を示す。既存ファイルは上書きしない(create_new)。"
+      "notes": "Playwright の `storage_state` 形 `{cookies, origins:[{origin, localStorage, indexedDB}]}` で、cookie とセッションが commit した全 origin の localStorage/IndexedDB を保存する(sessionStorage は保存しない)。`DOMStorage` は frame が表示中の origin しか扱えないため、他の origin はローカル文書タブ(`Fetch.fulfillRequest` で空文書、他の要求は Abort)で読み、外部へは送らない。IndexedDB は CDP の `IndexedDB` ドメインに書き込みコマンドが無いためページ内 API で収集し、JSON 非表現値と Playwright の `*Encoded` は型付き拒否(無言の欠落なし)。応答の `local_storage_via` は常に `cdp`。`DOMStorage`/`Storage.getStorageKeyForFrame` が無いエンジンでは型付きエラーになる。既存ファイルは上書きしない(create_new)。"
     },
     {
       "kind": "mcp_tool",
@@ -175,8 +174,7 @@
         "crates/rustscrapling-browser/src/state.rs::unknown_and_conflicting_fields_are_refused",
         "crates/rustscrapling-browser/src/state.rs::restore_targets_must_be_canonical_http_origins",
         "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_roundtrips_through_dom_storage_on_chrome",
-        "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_restores_multiple_origins_and_indexed_db_on_chrome",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::state_roundtrips_through_runtime_evaluate"
+        "crates/rustscrapling-mcp/tests/upstream_session_manager.rs::state_restores_multiple_origins_and_indexed_db_on_chrome"
       ],
       "notes": "Playwright の `storage_state`(cookie と origins の localStorage/IndexedDB)を復元する。全 origin を canonical http(s) として副作用の前に検証し(canonical 化・重複拒否・64 origin/4096 item/4 MiB 上限)、cookie → active origin → ローカル文書タブの順に置換する。`indexedDB` 非空もページ内 API で復元し、`*Encoded` は型付き拒否。旧 Rust 形式(version 1/2, `local_storage`)も読む(origins が無ければ localStorage は触らない)。ストレージドメインの無いエンジンでは自 origin のみ復元し、複数 origin のファイルは何も変更せず型付き拒否。"
     },
@@ -416,7 +414,7 @@
         "crates/rustscrapling-cli/tests/extract_command.rs::extract_fetch_solve_cloudflare_reports_an_unsolved_challenge_with_real_chrome",
         "crates/rustscrapling-cli/tests/upstream_cli_parity.rs::cli_fetch_matches_the_upstream_option_surface_and_typed_errors"
       ],
-      "notes": "`--executable-path`（未指定なら SCRAPLING_EXECUTABLE_PATH）、`--extra-headers`、`--wait`、`--wait-selector`、`--real-chrome/--no-real-chrome`、`--pierce-shadow`、`--network-idle`、`--disable-resources`、`--headless`、`--block-webrtc`、`--allow-webgl`、`--hide-canvas`、`--solve-cloudflare/--no-solve-cloudflare` を受け付ける。`--solve-cloudflare` は本家 `cli.py` と同じ既定 False で、`browser_fetch` の `solve_cloudflare` としてブラウザ層の `cloudflare::solve_cloudflare`（cType 判定・ウィジェット座標クリック・最大2回）を動かし、本家 `_stealth.py` と同じく `wait_selector` より前に実行して解決後の安定待ちを1回入れる。本家 `StealthConfig.__post_init__` の60秒下限は executor（`validate::fetch_timeout_ms`）が適用する。本家 `_cloudflare_solver` は失敗時に例外を出さずチャレンジページを返すが、Rust は成功を装わない規約（D-021）で型付き `blocked` を返す。本家の再試行上限は3回（`__CF_MAX_SOLVE_ATTEMPTS__`）で Rust は2回。`--block-ads` は本家の組み込み広告ドメイン表（約3,500件、`fixtures/oracle/ad_domains_v05.txt`）を `blocked_domains` として送る（本家 `block_ads=True` と同じ合成）。`--dns-over-https` は上流と同じ Chromium 起動スイッチ（`--dns-over-https-templates=https://cloudflare-dns.com/dns-query`）で、Chrome/Chromium を起動する配置では効き、Obscura しか無い配置では型付き `browser_unavailable`/`unsupported_option` になる（成功を装わない）。"
+      "notes": "`--executable-path`（未指定なら SCRAPLING_EXECUTABLE_PATH）、`--extra-headers`、`--wait`、`--wait-selector`、`--real-chrome/--no-real-chrome`、`--pierce-shadow`、`--network-idle`、`--disable-resources`、`--headless`、`--block-webrtc`、`--allow-webgl`、`--hide-canvas`、`--solve-cloudflare/--no-solve-cloudflare` を受け付ける。`--solve-cloudflare` は本家 `cli.py` と同じ既定 False で、`browser_fetch` の `solve_cloudflare` としてブラウザ層の `cloudflare::solve_cloudflare`（cType 判定・ウィジェット座標クリック・最大2回）を動かし、本家 `_stealth.py` と同じく `wait_selector` より前に実行して解決後の安定待ちを1回入れる。本家 `StealthConfig.__post_init__` の60秒下限は executor（`validate::fetch_timeout_ms`）が適用する。本家 `_cloudflare_solver` は失敗時に例外を出さずチャレンジページを返すが、Rust は成功を装わない規約（D-021）で型付き `blocked` を返す。本家の再試行上限は3回（`__CF_MAX_SOLVE_ATTEMPTS__`）で Rust は2回。`--block-ads` は本家の組み込み広告ドメイン表（約3,500件、`fixtures/oracle/ad_domains_v05.txt`）を `blocked_domains` として送る（本家 `block_ads=True` と同じ合成）。`--dns-over-https` は上流と同じ Chromium 起動スイッチ（`--dns-over-https-templates=https://cloudflare-dns.com/dns-query`）で、Chrome/Chromium を起動する配置でだけ効き、`--cdp-url` で接続したブラウザには上流と同じく渡さない。"
     },
     {
       "kind": "cli",

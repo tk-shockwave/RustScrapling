@@ -18,7 +18,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "crates/rustscrapling-cli/src/chrome_for_testing.json"
 BASE = "https://googlechromelabs.github.io/chrome-for-testing/"
-PLATFORMS = ("linux64", "mac-arm64", "mac-x64", "win64", "win32")
+PLATFORMS = ("linux64", "linux-arm64", "mac-arm64", "mac-x64", "win64", "win32")
 
 
 def main() -> int:

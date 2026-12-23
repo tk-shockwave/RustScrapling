@@ -1,6 +1,6 @@
-# Install RustScrapling from a GitHub Release (Windows x86_64) and optionally
-# install Obscura (default browser) and Chrome for Testing (Cloudflare tier).
-# Writes only under %LOCALAPPDATA%; no administrator rights are needed.
+# Install RustScrapling from a GitHub Release (Windows x86_64) and Chrome
+# for Testing for pages that need a browser. Writes only under %LOCALAPPDATA%;
+# no administrator rights are needed.
 #
 #   irm https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.ps1 | iex
 #
@@ -8,8 +8,7 @@
 #   RUSTSCRAPLING_VERSION           release tag such as v0.1.1 (default: latest)
 #   RUSTSCRAPLING_INSTALL_DIR       where rustscrapling.exe goes
 #                                   (default: %LOCALAPPDATA%\rustscrapling\bin)
-#   RUSTSCRAPLING_SKIP_BROWSER      set to 1 to skip Obscura installation
-#   RUSTSCRAPLING_WITH_CHROME       set to 1 to also install Chrome for Testing
+#   RUSTSCRAPLING_SKIP_BROWSER      set to 1 to skip Chrome for Testing (~200 MB)
 #   RUSTSCRAPLING_RELEASE_BASE_URL  replaces .../RustScrapling/releases (mirror, tests)
 #
 # The archive is checked against the release's SHA256SUMS, and the binary must
@@ -35,7 +34,6 @@
     $version = if ($env:RUSTSCRAPLING_VERSION) { $env:RUSTSCRAPLING_VERSION } else { "latest" }
     $sumsUrl = if ($version -eq "latest") { "$releases/latest/download/SHA256SUMS" } else { "$releases/download/$version/SHA256SUMS" }
     $skipBrowser = ($env:RUSTSCRAPLING_SKIP_BROWSER -match "^(1|true|yes)$")
-    $withChrome = ($env:RUSTSCRAPLING_WITH_CHROME -match "^(1|true|yes)$")
 
     $work = Join-Path ([IO.Path]::GetTempPath()) ("rustscrapling-install-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $work | Out-Null
@@ -83,19 +81,12 @@
         Write-Host "Installed $reported to $installed (short alias: $aliasExe)"
 
         if (-not $skipBrowser) {
-            & $installed install obscura
-            if ($LASTEXITCODE -ne 0) {
-                throw "install.ps1: rustscrapling is installed, but Obscura is not; fix the error above and run: & `"$installed`" install obscura"
-            }
-        } else {
-            Write-Host "Skipped Obscura installation (RUSTSCRAPLING_SKIP_BROWSER=1). Run 'rustscrapling install obscura' later to enable browser rendering."
-        }
-
-        if ($withChrome) {
             & $installed install chrome
             if ($LASTEXITCODE -ne 0) {
-                throw "install.ps1: rustscrapling is installed, but Chrome for Testing is not; run: & `"$installed`" install chrome"
+                throw "install.ps1: rustscrapling is installed, but Chrome for Testing is not; fix the error above and run: & `"$installed`" install chrome"
             }
+        } else {
+            Write-Host "Skipped Chrome for Testing (RUSTSCRAPLING_SKIP_BROWSER=1). Run 'rustscrapling install chrome' later to enable browser rendering."
         }
 
         if (($env:Path -split ";") -notcontains $directory) {

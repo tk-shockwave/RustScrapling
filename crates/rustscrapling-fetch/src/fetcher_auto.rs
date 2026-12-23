@@ -783,7 +783,7 @@ impl Fetcher {
                     // fails on a host with a matching playbook alternate (e.g.
                     // Reddit `.json` / `.rss` / `old.reddit.com`), try the
                     // lightweight HTTP alternate before escalating to the heavy
-                    // browser tier (Obscura/Chrome).
+                    // browser tier.
                     if choice == FetchTier::Http
                         && self.browser.is_some()
                         && !tried_pre_browser_alternates

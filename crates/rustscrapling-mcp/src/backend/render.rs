@@ -40,48 +40,6 @@ pub(super) fn render_http(
     record_limitbreak(&mut result, &response.final_url, &body, limitbreak)?;
     Ok(structured(result))
 }
-/// Launch failed on both engines: name both, so a log is not silent.
-pub(super) fn both_launch_errors(
-    primary: BackendError,
-    fallback: BackendError,
-    plan: &BrowserPlan,
-) -> BackendError {
-    let mut error = fallback;
-    error.message = format!(
-        "{} [{} after {} unavailable; primary: {}]",
-        error.message,
-        plan.fallback_label(),
-        plan.primary.label(),
-        primary.message
-    );
-    error
-}
-
-/// Neither engine produced a page: name both failures, as `BrowserLadder` does.
-pub(super) fn both_capture_errors(
-    primary: CaptureFailure,
-    fallback: BackendError,
-    plan: &BrowserPlan,
-) -> BackendError {
-    let mut error = fallback;
-    error.message = format!(
-        "{} [{} after {} {}; primary: {}]",
-        error.message,
-        plan.fallback_label(),
-        plan.primary.label(),
-        primary.reason.label(),
-        primary.error.message
-    );
-    error
-}
-
-/// A page the MCP executor itself refuses as a challenge.
-pub(super) fn challenge_reason(fetched: &Fetched) -> Option<FallbackReason> {
-    check_challenge(&fetched.body, fetched.status)
-        .err()
-        .map(|_| FallbackReason::Blocked)
-}
-
 /// Upstream `PlaywrightConfig.__post_init__` → `construct_proxy_dict`: the
 /// proxy is validated before a browser starts, and a rejected value names the
 /// reason without echoing the value (it may carry a credential).
@@ -105,18 +63,10 @@ pub(super) fn apply_proxy(launch: &mut LaunchOptions, proxy: Option<&ProxyConfig
     }
 }
 
-/// The launch arguments a session was opened with, kept for a later engine
-/// switch (`browser_session_settings` stores exactly these keys).
+/// The launch arguments a session was opened with (`browser_session_settings`
+/// stores exactly these keys).
 pub(super) fn session_launch_args(settings: &Value) -> Map<String, Value> {
     settings.as_object().cloned().unwrap_or_default()
-}
-
-/// Record an engine switch in `protocol`, the field the CLI receipt prints, so
-/// a caller can tell the default engine did not produce the page.
-pub(super) fn record_note(result: &mut Value, note: Option<&FallbackNote>) {
-    if let Some(note) = note {
-        result["protocol"] = json!(note.to_protocol(Some("CDP")));
-    }
 }
 
 /// Record a warning whenever Chrome `--no-sandbox` was explicitly opted into
@@ -127,14 +77,12 @@ pub(super) fn record_sandbox_warning(result: &mut Value, no_sandbox: bool) {
     }
 }
 
-/// Upstream `_translate_response`, plus the ladder's `protocol` note when the
-/// default engine was switched for this page.
-pub(super) fn render_browser_with_note(
+/// Upstream `_translate_response`.
+pub(super) fn render_browser(
     html: &str,
     url: &str,
     status: Option<u16>,
     args: &Map<String, Value>,
-    note: Option<&FallbackNote>,
     limitbreak: Option<&LimitBreakRuntime>,
     no_sandbox: bool,
 ) -> Outcome {
@@ -156,7 +104,6 @@ pub(super) fn render_browser_with_note(
     }
     let content = render_args(html, args)?;
     let mut result = json!({"status":status.unwrap_or(0),"url":url,"content":content});
-    record_note(&mut result, note);
     record_sandbox_warning(&mut result, no_sandbox);
     record_limitbreak(&mut result, url, html, limitbreak)?;
     Ok(structured(result))

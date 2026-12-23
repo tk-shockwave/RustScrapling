@@ -128,11 +128,6 @@ while IFS='=' read -r key _; do
       envs+=("$key=${!key}") ;;
   esac
 done < <(env)
-# この PC では ~/.local/bin/obscura が PATH にあり、未指定だと「ブラウザなし」を
-# 前提にした試験が落ちる。明示されていなければ渡す。
-if [ -z "${RUSTSCRAPLING_OBSCURA_PATH:-}" ] && [ -x "$HOME/.local/bin/obscura" ]; then
-  envs+=("RUSTSCRAPLING_OBSCURA_PATH=$HOME/.local/bin/obscura")
-fi
 if [ -z "${CARGO_SAFE_NO_SCCACHE:-}" ] && command -v sccache >/dev/null 2>&1; then
   envs+=(
     "RUSTC_WRAPPER=$(command -v sccache)"

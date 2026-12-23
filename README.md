@@ -31,7 +31,7 @@
 | **14-Command Consolidated CLI** (`#441`, `#442`, `#462`) | Streamlined 38 commands into **14 acquisition-focused commands** (`auto`, `research`, `crawl`, `source`, `select`, `extract`, `playbook`, `auth`, `daemon`, `mcp`, `skills`, `install`, `doctor`, `shell`) with **`3.31 ms`** min `--version` cold start and `Cargo.lock` held at **399 packages**. |
 | **Tier 0.5 & Tier 1.5 Zero-DOM Stack** (`#466`, `#458`, `#438`) | **Markdown for Agents**, **Content Signals / AIPREF**, **RFC 9421 Web Bot Auth**, **`llms.txt` v2**, zero-DOM SSR hydration (**Next.js RSC / Nuxt 3 / SvelteKit / Remix / Astro / Docusaurus / VitePress / JSON-LD**), and zero-browser Auto-API playbook synthesis. |
 | **WCXB 7-Type Extraction & Zero-Alloc Core** (`#465`, `#472`, `#408`) | **WCXB 7-type adaptive routing**, table/code/math fidelity, 2-pass **`fit_markdown`**, direct `libxml2` SAX2 streaming, SWAR HTML escaping, single-pass DOM-to-Markdown, and zero-alloc Markdown diffing. |
-| **Next-Gen Browser, AXTree & Daemon** (`#467`, `#468`, `#457`) | **CDP-native scoped AXTree snapshots** (stable refs, diff mode, WebMCP probe), **Lightpanda 1.0** external CDP support, **Obscura Phase B**, warm RSS-weighted browser context pool, and immediate RSS watchdog eviction. |
+| **Next-Gen Browser, AXTree & Daemon** (`#467`, `#468`, `#457`) | **CDP-native scoped AXTree snapshots** (stable refs, diff mode, WebMCP probe), **Lightpanda 1.0** external CDP support, warm RSS-weighted browser context pool, and immediate RSS watchdog eviction. |
 | **AI Research, MCP 2026-07-28 & Loop 8 Eval** (`#470`, `#471`, `#474`) | Query-adaptive **TMM+MMR fusion**, relevance-gated authority & HTTP 200 reCAPTCHA interstitial defense (**0 leaks**, **−15.7%** live agent duration, **−18.0%** cost, **−43.1%** stderr bloat), **MCP 2026-07-28** (`16 MCP tools`, stateless `discover`, `ToolAnnotations`), **Yahoo! Realtime JP X**, and **7-axis Exa/Firecrawl scorecard** (`rscr doctor --bench --compare`). |
 
 ## What you can do
@@ -83,7 +83,7 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 
 ## How it differs from upstream Scrapling
 
-- **Obscura by default, Chrome for WAF challenges.** The browser tier uses [Obscura](https://github.com/h4ckf0r0day/obscura) by default. Chrome handles recognized WAF challenges across 6 vendors (Cloudflare, DataDome, Akamai, PerimeterX, AWS WAF, and Incapsula; decisions D-041, D-044, D-061 in [docs/DECISIONS.md](docs/DECISIONS.md)). Obtained clearances are reused over plain HTTP for later requests to the same host.
+- **Chrome, with an optional lighter engine in front.** The browser tier uses Chrome. A daemon that is given a [Lightpanda](https://github.com/lightpanda-io/browser) binary loads pages with it first and hands the ones it cannot read to Chrome (D-064, D-073 in [docs/DECISIONS.md](docs/DECISIONS.md)). Challenges of 6 WAF vendors (Cloudflare, DataDome, Akamai, PerimeterX, AWS WAF, and Incapsula) always go to Chrome (D-061). Obtained clearances are reused over plain HTTP for later requests to the same host.
 - **Automatic escalation (HTTP → Browser → Headed).** `rustscrapling auto` starts with HTTP and moves up a tier when the body is thin or blocked.
 - **Built for AI agents.** Versioned JSON on stdout by default, typed JSON errors on stderr, `--out FILE` compact receipts, `--max-chars N` stdout caps, automatic sanitization of hidden prompt-injection text, and `rustscrapling skills get` for version-matched `SKILL.md`.
 - **A daemon that learns the tier per host.** The daemon remembers which tier worked for each host (contextual bandit + learning DB), and retries from HTTP after a restart and every 10 minutes (D-050). `rustscrapling learning` exports and imports these domain-level statistics (no URLs or bodies).
@@ -105,14 +105,11 @@ curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/i
 Useful installer options (no `sudo` required):
 
 ```sh
-# HTTP / PDF / MCP only — skip the ~75 MB Obscura browser download
+# HTTP / PDF / MCP only — skip the ~200 MB Chrome download
 curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --no-browser
-
-# Install both Obscura (default browser) and Chrome for Testing (WAF tier)
-curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --with-chrome
 ```
 
-[scripts/install.sh](scripts/install.sh) verifies the archive against the release's `SHA256SUMS`, confirms the binary runs on your machine, installs `rustscrapling` (and short alias `rscr`) to `~/.local/bin`, and installs Obscura unless `--no-browser` (`RUSTSCRAPLING_SKIP_BROWSER=1`) is set. Set `RUSTSCRAPLING_VERSION=v0.1.2` for a pinned release, `RUSTSCRAPLING_INSTALL_DIR` for another directory, or `RUSTSCRAPLING_WITH_CHROME=1` to also install Chrome for Testing.
+[scripts/install.sh](scripts/install.sh) verifies the archive against the release's `SHA256SUMS`, confirms the binary runs on your machine, installs `rustscrapling` (and short alias `rscr`) to `~/.local/bin`, and installs Chrome for Testing unless `--no-browser` (`RUSTSCRAPLING_SKIP_BROWSER=1`) is set. Set `RUSTSCRAPLING_VERSION=v0.1.2` for a pinned release or `RUSTSCRAPLING_INSTALL_DIR` for another directory.
 
 Starting from `v0.1.2`, prebuilt archives for `linux-x86_64` (glibc 2.35+), `linux-aarch64`, `darwin-aarch64` (Apple Silicon), and `windows-x86_64` statically link `libxml2` 2.14.6 (`scripts/build_static_libxml2.sh`), requiring no runtime `libxml2.so` or `libicu` package, and ship with `SBOM.cdx.json` and `SHA256SUMS`.
 
@@ -122,42 +119,41 @@ Starting from `v0.1.2`, prebuilt archives for `linux-x86_64` (glibc 2.35+), `lin
 irm https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.ps1 | iex
 ```
 
-[scripts/install.ps1](scripts/install.ps1) verifies `SHA256SUMS`, puts `rustscrapling.exe` in `%LOCALAPPDATA%\rustscrapling\bin`, and installs Obscura unless `RUSTSCRAPLING_SKIP_BROWSER=1` is set (`RUSTSCRAPLING_WITH_CHROME=1` adds Chrome for Testing). No administrator rights required.
+[scripts/install.ps1](scripts/install.ps1) verifies `SHA256SUMS`, puts `rustscrapling.exe` in `%LOCALAPPDATA%\rustscrapling\bin`, and installs Chrome for Testing unless `RUSTSCRAPLING_SKIP_BROWSER=1` is set. No administrator rights required.
 
 To build on Windows yourself, install the `x64-windows-static-md` triplet of `libxml2` with vcpkg, NASM and CMake, and set `VCPKG_ROOT` and `VCPKGRS_TRIPLET=x64-windows-static-md`, as [.github/workflows/windows-build.yml](.github/workflows/windows-build.yml) does.
 
 ### Browsers & diagnostics
 
 ```sh
-rustscrapling install obscura   # Obscura 0.2.8, the default browser
-rustscrapling install chrome    # Chrome for Testing, used for Cloudflare challenges
-rustscrapling install all       # Both Obscura and Chrome for Testing
-rustscrapling doctor            # Check installed browsers, shared libraries, and sandbox
+rustscrapling install chrome    # Chrome for Testing, about 200 MB
+rustscrapling doctor            # Check the browser, its shared libraries, and the sandbox
 ```
 
-Both browsers download a pinned release, check size and SHA-256, and unpack into a per-user directory (`RUSTSCRAPLING_BROWSERS_PATH`; default `~/.local/share/rustscrapling/browsers` on Linux, `~/Library/Application Support/rustscrapling/browsers` on macOS, `%LOCALAPPDATA%\rustscrapling\browsers` on Windows). Obscura is a separate project under its own license.
+`install chrome` downloads a pinned release, checks its size and SHA-256, and unpacks it into a per-user directory (`RUSTSCRAPLING_BROWSERS_PATH`; default `~/.local/share/rustscrapling/browsers` on Linux, `~/Library/Application Support/rustscrapling/browsers` on macOS, `%LOCALAPPDATA%\rustscrapling\browsers` on Windows).
 
 The browser is chosen in this order:
 
-1. `--cdp-url`, `--obscura-path` or `--chrome-path`: only the named browser is
-   used.
+1. `--cdp-url` or `--chrome-path`: only the named browser is used.
 2. Lightpanda, only when `RUSTSCRAPLING_LIGHTPANDA_PATH` points at a binary you
-   installed yourself. Chrome takes over on a WAF challenge, a refusal, a
-   timeout, or a page that comes back nearly empty, and serves that host
-   directly for the next hour (24 hours after a challenge). Lightpanda is
-   AGPL-3.0: RustScrapling drives it over CDP and never bundles or downloads it.
-   It is meant for the daemon: a one-shot `auto` uses the installed Chrome or
-   Obscura instead.
-3. Otherwise Obscura, taken from the first of `RUSTSCRAPLING_OBSCURA_PATH`,
-   the installation made by `rustscrapling install obscura`, and `PATH`.
-4. Chrome, taken from the first of `RUSTSCRAPLING_CHROME_PATH`, the
+   installed yourself, and only in the daemon. Chrome takes over on a WAF
+   challenge, a refusal, a timeout, or a page that comes back nearly empty, and
+   serves that host directly for the next hour (24 hours after a challenge).
+   Lightpanda is AGPL-3.0: RustScrapling drives it over CDP and never bundles
+   or downloads it.
+3. Chrome, taken from the first of `RUSTSCRAPLING_CHROME_PATH`, the
    installation made by `rustscrapling install`, and the usual system
-   locations. It handles Cloudflare challenges and takes over when Obscura
-   cannot answer; without Obscura it is the only browser.
+   locations.
 
-When no browser is found, the browser commands fail with a typed error that
-names `rustscrapling install obscura`. A running daemon looks for browsers when
-it starts, so restart it after installing one.
+When a page needs a browser and none is found, Chrome for Testing is installed
+once. With `RUSTSCRAPLING_NO_AUTO_INSTALL=1`, with `--no-input`, or in CI
+(`CI=true`), the command fails instead with a typed error that names
+`rustscrapling install`.
+
+Ubuntu 23.10 and later deny the sandbox to browsers outside the system
+directories, so Chrome for Testing does not start there as it is. Install
+Google Chrome from its `.deb` package, or allow unprivileged user namespaces
+with `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 
 ### Installation (Ubuntu 24.04 / Debian 12, from source)
 
@@ -210,16 +206,19 @@ grep -q 'Install check' /tmp/install-check.md
 kill "$SERVER"
 ```
 
-### Optional browser tier (Obscura)
+### Optional browser tier
 
-The browser commands need a browser. This block installs the pinned Obscura
-release and renders a localhost page with JavaScript, without naming the
-browser on the command line.
+The browser commands need a browser. This block installs the shared libraries
+Chrome needs and the pinned Chrome for Testing, and renders a localhost page
+with JavaScript, without naming the browser on the command line.
 
 ```sh
-rustscrapling install obscura
+sudo apt-get install -y libnss3 libatk-bridge2.0-0 libcups2 libxkbcommon0 \
+  libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 \
+  libcairo2 libasound2-plugins
+rustscrapling install chrome
 mkdir -p /tmp/install-site
-printf '<html><body><main><h1>Obscura check</h1><p id="js"></p><script>document.getElementById("js").textContent="rendered by JavaScript"</script></main></body></html>' > /tmp/install-site/index.html
+printf '<html><body><main><h1>Browser check</h1><p id="js"></p><script>document.getElementById("js").textContent="rendered by JavaScript"</script></main></body></html>' > /tmp/install-site/index.html
 python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/install-site &
 SERVER=$!
 sleep 1
@@ -263,22 +262,21 @@ Run `rustscrapling --help` (grouped identically to the 14-command table below), 
 | Fetch & Research | `auto` (recommended: HTTP/Tier 1.5 first, `--tier auto\|http\|browser\|stealth`, `--method GET\|POST\|PUT\|DELETE`); `research` (swarm/provider search, TMM+MMR fusion, cited Markdown/JSONL); `crawl` (bounded TOML spec, `crawl map`, `crawl replay`); `source` (`x`, `reddit`, `social`, `media`, `images`, `official`) |
 | Extract, Select & Playbooks | `select` (CSS/XPath, `select similar`, `select relocate`, `select selector-gen`); `extract` (Scrapling-compatible fetch to file); `playbook` (`distill`, `adapter`, `list`, `run`) |
 | Auth & Daemon | `auth` (login profiles, `auth handoff`, grants, `auth vault`); `daemon` (`start`, `stop`, `status`, `session`, `network`, `learning`) |
-| AI, Setup & Diagnostics | `mcp` (16 MCP tools, stdio or `--http`, MCP 2026-07-28); `skills` (`skills get --compact`, version-locked); `install` (`obscura`, `chrome`, or `all`, SHA-256 verified); `doctor` (`--bench`, `--compare`, `persona`); `shell` (interactive console) |
+| AI, Setup & Diagnostics | `mcp` (16 MCP tools, stdio or `--http`, MCP 2026-07-28); `skills` (`skills get --compact`, version-locked); `install` (Chrome for Testing, SHA-256 verified); `doctor` (`--bench`, `--compare`, `persona`); `shell` (interactive console) |
 
 Examples:
 
 ```sh
 rustscrapling select page.html --css '.product' --id product --auto-save --url https://example.com
 rustscrapling select relocate changed.html --id product --compat --url https://example.com
-rustscrapling auto https://example.com --tier browser --obscura-path /path/to/obscura
 rustscrapling auto https://example.com --tier browser --chrome-path /path/to/chrome
-rustscrapling install obscura --dry-run
+rustscrapling install --dry-run
 rustscrapling daemon start
 rustscrapling daemon session open --session-id s1
 rustscrapling mcp
 ```
 
-The order in which browsers are looked for is under [Browsers](#browsers). Obscura has no headed mode, no `localStorage` save/restore and ignores `Emulation.setTimezoneOverride`; these operations return typed errors instead of reporting success. Browser sessions are separate from your normal Chrome profile.
+The order in which browsers are looked for is under [Browsers & diagnostics](#browsers--diagnostics). Browser sessions are separate from your normal Chrome profile.
 
 A crawl spec looks like this (save it as `crawl.toml`, then run `rustscrapling crawl crawl.toml --out pages.jsonl`):
 
@@ -336,4 +334,4 @@ Chrome for Testing is recommended for reproducible browser tests; `--cdp-url` at
 
 ## License and attribution
 
-Project code is BSD-3-Clause ([LICENSE](LICENSE)). RustScrapling is a reimplementation of Scrapling by Karim Shoair (BSD-3-Clause); upstream and other third-party notices, with the license texts under [licenses/](licenses/), are listed in [NOTICE](NOTICE). Obscura and Chrome for Testing are downloaded separately and keep their own licenses. A software bill of materials is in `SBOM.cdx.json`; review third-party dependency licenses before redistributing binaries.
+Project code is BSD-3-Clause ([LICENSE](LICENSE)). RustScrapling is a reimplementation of Scrapling by Karim Shoair (BSD-3-Clause); upstream and other third-party notices, with the license texts under [licenses/](licenses/), are listed in [NOTICE](NOTICE). Chrome for Testing is downloaded separately and keeps its own license. A software bill of materials is in `SBOM.cdx.json`; review third-party dependency licenses before redistributing binaries.

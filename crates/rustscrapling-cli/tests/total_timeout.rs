@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 /// 30 s navigation clock instead of the requested budget.
 #[test]
 fn a_stalled_browser_fetch_stops_at_the_requested_timeout() {
-    let Some(obscura) = std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH") else {
-        eprintln!("skipped: RUSTSCRAPLING_OBSCURA_PATH is not set");
+    let Some(chrome) = std::env::var_os("RUSTSCRAPLING_CHROME_PATH") else {
+        eprintln!("skipped: RUSTSCRAPLING_CHROME_PATH is not set");
         return;
     };
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -36,7 +36,7 @@ fn a_stalled_browser_fetch_stops_at_the_requested_timeout() {
             "--timeout",
             "3",
         ])
-        .env("RUSTSCRAPLING_OBSCURA_PATH", obscura)
+        .env("RUSTSCRAPLING_CHROME_PATH", chrome)
         .output()
         .unwrap();
     let elapsed = started.elapsed();

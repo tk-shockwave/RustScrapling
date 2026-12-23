@@ -88,7 +88,7 @@ impl LoadState {
     /// Returns whether the observed main-frame CDP lifecycle events satisfy
     /// this load state.
     ///
-    /// Both Chrome and Obscura v0.2.8+ emit `networkAlmostIdle` alongside
+    /// Chrome emits `networkAlmostIdle` alongside
     /// `networkIdle`. Accepting either for [`LoadState::NetworkIdle`] avoids
     /// stalling on persistent background connections while staying compatible
     /// with servers that only emit `networkIdle`.

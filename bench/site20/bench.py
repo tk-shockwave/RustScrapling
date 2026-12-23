@@ -16,12 +16,10 @@ where they take turns, and never against numbers of another day.
 or differs between the binaries, the times and the CPU seconds do not compare.
 
 To compare engines instead of versions, give the same binary several names and
-set each one's environment. Without Lightpanda, for example:
+set each one's environment. With and without Lightpanda, for example:
 
-    --bin chrome=PATH --bin obscura=PATH \\
-      --env chrome:RUSTSCRAPLING_LIGHTPANDA_PATH= \\
-      --env obscura:RUSTSCRAPLING_LIGHTPANDA_PATH= \\
-      --env obscura:RUSTSCRAPLING_OBSCURA_PATH=PATH
+    --bin lightpanda=PATH --bin chrome=PATH \\
+      --env chrome:RUSTSCRAPLING_LIGHTPANDA_PATH=
 
 A fetch counts as ok when it returns 120 characters or more. Two pages are
 shorter by nature (nowsecure.nl, the Cloudflare challenge demo) and never count,

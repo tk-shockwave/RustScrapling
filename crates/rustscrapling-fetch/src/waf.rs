@@ -947,7 +947,7 @@ pub fn classify_waf_with_url(
 }
 
 /// Classify a WAF block from a partial or mid-response browser observation
-/// (e.g., when Obscura/CDP disconnects or returns EOF after receiving challenge
+/// (e.g., when the browser disconnects after receiving challenge
 /// response headers but before the DOM body can be read, #149).
 pub fn classify_waf_mid_response(
     status: Option<u16>,

@@ -1,31 +1,19 @@
 //! Upstream `StealthySession`/`StealthyFetcher` semantics against a real
-//! browser (Obscura when `RUSTSCRAPLING_OBSCURA_PATH` is set, otherwise a
-//! local Chrome). The rest of the file checks the launch/settings table that
+//! browser (a local Chrome). The rest of the file checks the launch/settings table that
 //! the session is built from without starting a browser.
 //!
-//! The timezone test is the important one: Obscura v0.2.7 answers
-//! `Emulation.setTimezoneOverride` with `{}` and changes nothing, so a
+//! The timezone test is the important one: a CDP server may answer
+//! `Emulation.setTimezoneOverride` with `{}` and change nothing, so a
 //! successful `apply_settings` must mean the page really reports the zone.
 
 use rustscrapling_browser::{
-    BrowserClient, BrowserError, InitScript, LaunchOptions, ObscuraOptions, PageSettings,
-    DISABLED_RESOURCE_TYPES,
+    BrowserClient, BrowserError, InitScript, LaunchOptions, PageSettings, DISABLED_RESOURCE_TYPES,
 };
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-
-fn obscura_binary() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH")?);
-    assert!(
-        path.is_file(),
-        "RUSTSCRAPLING_OBSCURA_PATH={} is not a file",
-        path.display()
-    );
-    Some(path)
-}
 
 fn chrome_binary() -> Option<PathBuf> {
     [
@@ -47,28 +35,21 @@ fn chrome_binary() -> Option<PathBuf> {
     .next()
 }
 
-/// Launch whichever browser this runner provides. `None` means neither an
-/// Obscura download nor Chrome is configured, so the test prints the standard
-/// skip note instead of failing.
+/// Launch the Chrome this runner provides. `None` means there is none, so the
+/// test prints the standard skip note instead of failing.
 async fn launch_any() -> Option<(BrowserClient, &'static str)> {
-    if let Some(path) = obscura_binary() {
-        let client = BrowserClient::launch_obscura(ObscuraOptions::new(path))
-            .await
-            .expect("launch Obscura");
-        return Some((client, "obscura"));
-    }
     if let Some(path) = chrome_binary() {
         let client = BrowserClient::launch(LaunchOptions::new(path))
             .await
             .expect("launch Chrome");
         return Some((client, "chrome"));
     }
-    eprintln!("No browser available; set RUSTSCRAPLING_OBSCURA_PATH or Chrome");
+    eprintln!("No browser available; set RUSTSCRAPLING_CHROME_FOR_TESTING");
     None
 }
 
 /// A page that only exists so the browser has a JavaScript realm before the
-/// timezone read-back (Obscura creates its V8 runtime on navigation).
+/// timezone read-back (some CDP servers create it on navigation).
 const PAGE_FOR_TIMEZONE: &str = "<!doctype html><html><body><p>timezone probe</p></body></html>";
 
 async fn serve(html: &'static str) -> u16 {
@@ -190,8 +171,8 @@ async fn page_settings_are_observable_in_the_page() {
     client.shutdown().await.expect("shutdown");
 }
 
-/// `timezone_id` must either take effect or fail loudly. Obscura v0.2.7
-/// silently ignores the CDP command, which used to look like success.
+/// `timezone_id` must either take effect or fail loudly. A server
+/// that silently ignores the CDP command must not look like success.
 #[tokio::test(flavor = "multi_thread")]
 async fn timezone_override_is_verified_against_the_page() {
     let Some((client, kind)) = launch_any().await else {
@@ -235,87 +216,6 @@ async fn timezone_override_is_verified_against_the_page() {
         }
         Err(other) => panic!("{kind} returned an unexpected error: {other}"),
     }
-    page.close().await.expect("close page");
-    client.shutdown().await.expect("shutdown");
-}
-
-/// The concrete Obscura regression: the command is accepted, so the session
-/// must surface a typed error instead of a false success.
-#[tokio::test(flavor = "multi_thread")]
-async fn obscura_rejects_the_timezone_it_does_not_emulate() {
-    let Some(path) = obscura_binary() else {
-        eprintln!("Obscura unavailable; set RUSTSCRAPLING_OBSCURA_PATH to run this test");
-        return;
-    };
-    let port = serve(PAGE_FOR_TIMEZONE).await;
-    let client = BrowserClient::launch_obscura(ObscuraOptions::new(path))
-        .await
-        .expect("launch Obscura");
-    let page = client.open_page(false).await.expect("open page");
-    page.navigate(
-        &format!("http://127.0.0.1:{port}/timezone"),
-        Duration::from_secs(20),
-    )
-    .await
-    .expect("navigate before applying the timezone");
-    let error = page
-        .apply_settings(&PageSettings {
-            timezone_id: Some("Pacific/Kiritimati".into()),
-            ..PageSettings::default()
-        })
-        .await
-        .expect_err("Obscura must not report a timezone override it ignores");
-    assert!(
-        matches!(
-            &error,
-            BrowserError::Protocol(message) if message.contains("setTimezoneOverride")
-        ),
-        "{error:?}"
-    );
-    let observed = page
-        .evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
-        .await
-        .expect("evaluate timezone");
-    assert_ne!(observed.as_str(), Some("Pacific/Kiritimati"));
-    page.close().await.expect("close page");
-    client.shutdown().await.expect("shutdown");
-}
-
-/// The Emulation commands Obscura does implement stay usable, so the
-/// timezone error is not a blanket rejection of session settings.
-#[tokio::test(flavor = "multi_thread")]
-async fn obscura_applies_the_emulation_it_supports() {
-    let Some(path) = obscura_binary() else {
-        eprintln!("Obscura unavailable; set RUSTSCRAPLING_OBSCURA_PATH to run this test");
-        return;
-    };
-    let port = serve(PAGE_FOR_TIMEZONE).await;
-    let client = BrowserClient::launch_obscura(ObscuraOptions::new(path))
-        .await
-        .expect("launch Obscura");
-    let page = client.open_page(false).await.expect("open page");
-    page.navigate(
-        &format!("http://127.0.0.1:{port}/settings"),
-        Duration::from_secs(20),
-    )
-    .await
-    .expect("navigate before applying settings");
-    page.apply_settings(&PageSettings {
-        locale: Some("de-DE".into()),
-        user_agent: Some("RustScraplingObscura/1.0".into()),
-        viewport: Some((1111, 777)),
-        ..PageSettings::default()
-    })
-    .await
-    .expect("Obscura implements locale, user agent and viewport emulation");
-    let observed = page
-        .evaluate("[navigator.language, navigator.userAgent, innerWidth, innerHeight]")
-        .await
-        .expect("evaluate");
-    assert_eq!(
-        observed,
-        json!(["de-DE", "RustScraplingObscura/1.0", 1111, 777])
-    );
     page.close().await.expect("close page");
     client.shutdown().await.expect("shutdown");
 }
@@ -365,20 +265,14 @@ async fn init_script_runs_before_every_document() {
     )
     .expect("write the script");
     let script = InitScript::from_path(&path).expect("valid init script");
-    let launched = if let Some(binary) = obscura_binary() {
-        let mut options = ObscuraOptions::new(binary);
-        options.init_script = Some(script);
-        BrowserClient::launch_obscura(options)
-            .await
-            .map(|client| (client, "obscura"))
-    } else if let Some(binary) = chrome_binary() {
+    let launched = if let Some(binary) = chrome_binary() {
         let mut options = LaunchOptions::new(binary);
         options.init_script = Some(script);
         BrowserClient::launch(options)
             .await
             .map(|client| (client, "chrome"))
     } else {
-        eprintln!("No browser available; set RUSTSCRAPLING_OBSCURA_PATH or Chrome");
+        eprintln!("No browser available; set RUSTSCRAPLING_CHROME_FOR_TESTING");
         std::fs::remove_file(&path).ok();
         return;
     };

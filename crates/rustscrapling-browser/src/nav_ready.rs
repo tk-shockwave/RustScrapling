@@ -1,8 +1,8 @@
 //! Early content-readiness polling and unresponsive-CDP detection while a
 //! synchronous `Page.navigate` is still pending (#85, D-048).
 //!
-//! Some CDP servers (such as Obscura on heavy SPA/style-recalculating pages
-//! like Reddit) do not reply to `Page.navigate` until full document `load`,
+//! Some CDP servers (on heavy SPA/style-recalculating pages like Reddit) do
+//! not reply to `Page.navigate` until full document `load`,
 //! which can stall for 22-30 s even after a JS challenge cleared and the
 //! rendered body is already available. While waiting for `Page.navigate`,
 //! this module listens for commit events and — after a grace window so fast
@@ -12,8 +12,8 @@
 //! text, navigation cancels the pending waiter, sends a best-effort
 //! `Page.stopLoading`, and returns early.
 //!
-//! Conversely, if the browser wedges and stops answering CDP altogether
-//! (upstream `h4ckf0r0day/obscura#1721`), `UNRESPONSIVE_PROBE_LIMIT`
+//! Conversely, if the browser wedges and stops answering CDP altogether,
+//! `UNRESPONSIVE_PROBE_LIMIT`
 //! consecutive full probe timeouts without any CDP reply or session event
 //! abort `Page.navigate` early instead of stalling until the full deadline.
 
@@ -47,8 +47,7 @@ pub(crate) const EARLY_STOP_LOADING_TIMEOUT: Duration = Duration::from_millis(50
 
 /// Number of consecutive full `Runtime.evaluate` probe timeouts (with no CDP
 /// reply, CDP protocol error, or session event in between) before declaring the
-/// CDP server unresponsive during `Page.navigate` (upstream
-/// `h4ckf0r0day/obscura#1721`).
+/// CDP server unresponsive during `Page.navigate`.
 ///
 /// With the default timing constants, a silent stall aborts after
 /// `2 s grace + 6 × 800 ms probe + 5 × 500 ms interval = 9.3 s` (~9.8 s upper
@@ -108,12 +107,12 @@ pub const RICH_STABLE_FAST_EXIT_TEXT_MIN: u64 = 1_200;
 pub const RICH_STABLE_FAST_EXIT_PROBES: u32 = 2;
 
 /// First post-commit readiness probe grace for direct Chrome sessions (vs 750 ms
-/// on Obscura/External), letting clean rich pages exit in <1 s even when slow
+/// on External), letting clean rich pages exit in <1 s even when slow
 /// third-party subresources delay `Page.loadEventFired`.
 pub const CHROME_READY_LOAD_GRACE: Duration = Duration::from_millis(250);
 
 /// Post-commit readiness poll cadence for direct Chrome sessions (vs 400 ms on
-/// Obscura/External), cutting stability confirmation on rich idle pages without
+/// External), cutting stability confirmation on rich idle pages without
 /// polling waste.
 pub const CHROME_READY_POLL_INTERVAL: Duration = Duration::from_millis(150);
 
@@ -173,7 +172,7 @@ pub(crate) fn classify_probe_result(result: Result<Value, BrowserError>) -> Prob
 
 /// Layout-free readiness probe (#85): walks DOM text nodes directly instead of
 /// reading `innerText`, so polling never forces synchronous CSS style
-/// recalculation or layout reflow on engines like Obscura. Uses a zero-regex
+/// recalculation or layout reflow. Uses a zero-regex
 /// charCode counter and stops walking once 8,192 non-whitespace chars are
 /// confirmed (well above all readiness thresholds) to avoid wasted DOM scans
 /// on large pages.
@@ -242,7 +241,7 @@ pub fn parse_nav_probe(value: &Value) -> Option<NavProbe> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    // Obscura returns numbers as floats (e.g. `1505.0`), Chrome as integers.
+    // Some CDP servers return numbers as floats (e.g. `1505.0`), Chrome as integers.
     let text_len = obj.get("len")?.as_f64()?.max(0.0) as u64;
     Some(NavProbe {
         href,
@@ -1507,7 +1506,7 @@ mod tests {
     fn probe_expression_avoids_layout_forcing_apis() {
         assert!(
             !PROBE_EXPRESSION.contains("innerText"),
-            "PROBE_EXPRESSION must not read innerText (forces CSS style recalc on Obscura)"
+            "PROBE_EXPRESSION must not read innerText (forces CSS style recalc)"
         );
         assert!(!PROBE_EXPRESSION.contains("getComputedStyle"));
         assert!(PROBE_EXPRESSION.contains("childNodes"));

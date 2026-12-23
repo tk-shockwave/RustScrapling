@@ -9,28 +9,11 @@ fn a_pinned_engine_is_used_alone() {
     for lane in [
         lane_for(
             None,
-            None,
             Some("ws://127.0.0.1:9222/devtools/browser/x".into()),
             path("/lightpanda"),
-            path("/obscura"),
             path("/chrome"),
         ),
-        lane_for(
-            path("/chrome"),
-            None,
-            None,
-            path("/lightpanda"),
-            path("/obscura"),
-            path("/chrome"),
-        ),
-        lane_for(
-            None,
-            path("/obscura"),
-            None,
-            path("/lightpanda"),
-            path("/obscura"),
-            path("/chrome"),
-        ),
+        lane_for(path("/chrome"), None, path("/lightpanda"), path("/chrome")),
     ] {
         let lane = lane.expect("an explicit engine is a lane");
         assert!(lane.fallback.is_none(), "{lane:?}");
@@ -38,39 +21,24 @@ fn a_pinned_engine_is_used_alone() {
 }
 
 #[test]
-fn the_default_lane_ladders_obscura_onto_chrome() {
-    let lane = lane_for(None, None, None, None, path("/obscura"), path("/chrome"))
-        .expect("both engines are installed");
-    assert_eq!(lane.primary.label(), "obscura");
-    assert_eq!(
-        lane.fallback.as_ref().map(BrowserSource::label),
-        Some("chrome")
-    );
-    let single = lane_for(None, None, None, None, None, path("/chrome"))
-        .expect("Chrome alone is still a lane");
-    assert_eq!(single.primary.label(), "chrome");
-    assert!(single.fallback.is_none());
-    assert!(lane_for(None, None, None, None, None, None).is_none());
+fn chrome_is_the_default_lane() {
+    let lane = lane_for(None, None, None, path("/chrome")).expect("Chrome is installed");
+    assert_eq!(lane.primary.label(), "chrome");
+    assert!(lane.fallback.is_none());
+    assert!(lane_for(None, None, None, None).is_none());
 }
 
 #[test]
 fn an_opted_in_lightpanda_leads_and_chrome_stands_behind_it() {
-    let lane = lane_for(
-        None,
-        None,
-        None,
-        path("/lightpanda"),
-        path("/obscura"),
-        path("/chrome"),
-    )
-    .expect("the configured engines are a lane");
+    let lane = lane_for(None, None, path("/lightpanda"), path("/chrome"))
+        .expect("the configured engines are a lane");
     assert_eq!(lane.primary.label(), "lightpanda");
     assert_eq!(
         lane.fallback.as_ref().map(BrowserSource::label),
         Some("chrome")
     );
-    let alone = lane_for(None, None, None, path("/lightpanda"), None, None)
-        .expect("Lightpanda alone is still a lane");
+    let alone =
+        lane_for(None, None, path("/lightpanda"), None).expect("Lightpanda alone is still a lane");
     assert_eq!(alone.primary.label(), "lightpanda");
     assert!(alone.fallback.is_none());
 }
@@ -130,7 +98,6 @@ async fn a_browser_pool_serves_overlapping_requests_in_parallel() {
             None,
             PageWait::default(),
             None,
-            false,
             size,
         );
         let fetches: Vec<_> = (0..3)
@@ -184,7 +151,6 @@ async fn a_browser_over_the_memory_limit_is_replaced_before_the_next_request() {
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     let pid = || async {
@@ -241,7 +207,6 @@ async fn a_prewarmed_chrome_is_reused_without_launching_a_second_process() {
         None,
         PageWait::default(),
         None,
-        false,
         2,
     );
     backend.warm_up_chrome();
@@ -388,7 +353,6 @@ async fn idle_browser_is_reaped_and_relaunched_on_next_request() {
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     backend
@@ -476,7 +440,7 @@ async fn write_ws_text_frame(stream: &mut tokio::net::TcpStream, text: &str) {
 
 /// Mock CDP WebSocket server that emits a Cloudflare 403 challenge
 /// `Network.responseReceived` event on `Page.navigate` and immediately
-/// drops the connection mid-response (simulating Obscura EOF/crash, #149).
+/// drops the connection mid-response (simulating a browser crash, #149).
 async fn mock_cdp_cf_disconnect_server() -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -624,7 +588,6 @@ async fn mid_challenge_cdp_disconnect_classifies_as_cloudflare_waf_and_falls_bac
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     let err = primary
@@ -641,13 +604,12 @@ async fn mid_challenge_cdp_disconnect_classifies_as_cloudflare_waf_and_falls_bac
     primary.shutdown().await;
 
     // (b) BrowserLadder falls back to Chrome via fetch_cloudflare when available.
-    let obscura_sim = CdpBackend::with_pool(
+    let lightpanda_sim = CdpBackend::with_pool(
         BrowserSource::Endpoint(endpoint),
         None,
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     let cf_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -656,7 +618,7 @@ async fn mid_challenge_cdp_disconnect_classifies_as_cloudflare_waf_and_falls_bac
         cloudflare_calls: Arc::clone(&cf_calls),
         plain_calls: Arc::clone(&plain_calls),
     });
-    let ladder = BrowserLadder::with_fallback(obscura_sim.clone(), "obscura", chrome, "chrome");
+    let ladder = BrowserLadder::new(lightpanda_sim.clone(), "lightpanda", chrome, "chrome");
     let page = ladder
         .fetch(url, false)
         .await
@@ -672,7 +634,7 @@ async fn mid_challenge_cdp_disconnect_classifies_as_cloudflare_waf_and_falls_bac
         page.protocol.as_deref(),
         Some("CDP; fallback=chrome; reason=blocked; status=403")
     );
-    obscura_sim.shutdown().await;
+    lightpanda_sim.shutdown().await;
 }
 
 #[test]
@@ -711,7 +673,6 @@ fn get_options_scales_navigation_timeout_beyond_30s() {
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     let opts = backend.get_options(false, std::time::Duration::from_secs(120));
@@ -857,7 +818,6 @@ async fn a_headed_window_is_reaped_before_the_headless_browser() {
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     drop(backend.lease(false).await.expect("headless lease"));
@@ -872,13 +832,13 @@ async fn a_headed_window_is_reaped_before_the_headless_browser() {
     backend.shutdown().await;
 }
 
-/// Navigating here wedges the mock browser: like Obscura on rakuten.co.jp,
-/// it never answers `Page.navigate` nor any command after it (#487).
+/// Navigating here wedges the mock browser: like a browser stuck on a page, it
+/// never answers `Page.navigate` nor any command after it (#487).
 const WEDGING_URL: &str = "http://wedge.test/";
 
-/// A mock `obscura serve` CDP endpoint. Every launch connects anew, and a
+/// A mock `lightpanda serve` CDP endpoint. Every launch connects anew, and a
 /// connection answers like a browser until it is sent to [`WEDGING_URL`].
-async fn mock_obscura_cdp_server() -> u16 {
+async fn mock_lightpanda_cdp_server() -> u16 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -994,20 +954,17 @@ async fn mock_obscura_cdp_server() -> u16 {
     port
 }
 
-/// A stand-in `obscura serve`: it writes the mock endpoint to the ready file
-/// it is given, appends a line to `launches`, and lives until it is killed.
+/// A stand-in `lightpanda serve`: it logs the mock endpoint as its own,
+/// appends a line to `launches`, and lives until it is killed.
 /// Written by a short-lived shell so this process never holds a writable
 /// descriptor on the script (`ETXTBSY` when a parallel test forks).
 #[cfg(unix)]
-fn stand_in_obscura(dir: &std::path::Path, port: u16, launches: &std::path::Path) -> PathBuf {
-    let script = dir.join("obscura");
+fn stand_in_lightpanda(dir: &std::path::Path, port: u16, launches: &std::path::Path) -> PathBuf {
+    let script = dir.join("lightpanda");
     let body = format!(
         "#!/bin/sh\n\
          echo launched >> '{launches}'\n\
-         while [ $# -gt 0 ]; do\n\
-           if [ \"$1\" = --ready-file ]; then printf '{{\"port\":{port}}}' > \"$2\"; fi\n\
-           shift\n\
-         done\n\
+         echo '$msg=\"server running\" address=127.0.0.1:{port}' >&2\n\
          exec sleep 600\n",
         launches = launches.display(),
     );
@@ -1020,7 +977,7 @@ fn stand_in_obscura(dir: &std::path::Path, port: u16, launches: &std::path::Path
         .arg(&script)
         .arg(&body)
         .status()
-        .expect("write the stand-in obscura");
+        .expect("write the stand-in lightpanda");
     assert!(status.success());
     script
 }
@@ -1029,24 +986,23 @@ fn stand_in_obscura(dir: &std::path::Path, port: u16, launches: &std::path::Path
 #[tokio::test(flavor = "multi_thread")]
 async fn a_browser_still_busy_with_an_abandoned_page_is_replaced_before_the_next_request() {
     let dir = std::env::temp_dir().join(format!(
-        "rustscrapling-wedged-obscura-{}",
+        "rustscrapling-wedged-lightpanda-{}",
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let launches = dir.join("launches");
-    let obscura = stand_in_obscura(&dir, mock_obscura_cdp_server().await, &launches);
+    let lightpanda = stand_in_lightpanda(&dir, mock_lightpanda_cdp_server().await, &launches);
     let launch_count = || {
         std::fs::read_to_string(&launches)
             .map(|log| log.lines().count())
             .unwrap_or(0)
     };
     let backend = CdpBackend::with_pool(
-        BrowserSource::Obscura(obscura),
+        BrowserSource::Lightpanda(lightpanda),
         None,
         None,
         PageWait::default(),
         None,
-        false,
         1,
     );
     let budget = std::time::Duration::from_secs(10);

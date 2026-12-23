@@ -177,7 +177,7 @@ mod core_tests {
 
     #[test]
     fn the_navigation_command_budget_follows_the_caller_and_beats_the_old_default() {
-        // A synchronous `Page.navigate` (Obscura) must be allowed the whole
+        // A synchronous `Page.navigate` must be allowed the whole
         // caller budget; the transport's former fixed 20 s cut it early.
         assert_eq!(
             navigation_command_budget(Duration::from_secs(30)),
@@ -529,24 +529,6 @@ mod core_tests {
     }
 
     #[test]
-    fn obscura_ready_file_is_parsed() {
-        assert_eq!(
-            parse_obscura_ready(
-                r#"{"pid":1,"host":"127.0.0.1","port":42619,"websocket_path":"/devtools/browser"}"#
-            )
-            .as_deref(),
-            Some("ws://127.0.0.1:42619/devtools/browser")
-        );
-        assert_eq!(
-            parse_obscura_ready(r#"{"port":42619}"#).as_deref(),
-            Some("ws://127.0.0.1:42619/devtools/browser")
-        );
-        assert!(parse_obscura_ready(r#"{"port":0}"#).is_none());
-        assert!(parse_obscura_ready(r#"{"port":42619,"websocket_path":"/json"}"#).is_none());
-        assert!(parse_obscura_ready("{\"po").is_none());
-    }
-
-    #[test]
     fn lightpanda_port_is_read_from_its_startup_line() {
         let line = "$time=1797650382971 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:39377 max_connections=16120 max_browser_connections=16";
         assert_eq!(
@@ -563,9 +545,9 @@ mod core_tests {
     }
 
     #[tokio::test]
-    async fn launch_obscura_rejects_a_missing_executable() {
-        let missing = std::env::temp_dir().join("rustscrapling-no-such-obscura-binary");
-        let error = match BrowserClient::launch_obscura(ObscuraOptions::new(missing)).await {
+    async fn launch_rejects_a_missing_executable() {
+        let missing = std::env::temp_dir().join("rustscrapling-no-such-browser-binary");
+        let error = match BrowserClient::launch(LaunchOptions::new(missing)).await {
             Ok(_) => panic!("a missing executable must be refused before spawning"),
             Err(error) => error,
         };
@@ -575,13 +557,13 @@ mod core_tests {
         );
     }
 
-    /// A binary that exits before the ready file appears must not leave the
+    /// A binary that exits before it opens its CDP port must not leave the
     /// private temporary directory (or a child process) behind.
     #[cfg(unix)]
     #[tokio::test]
-    async fn launch_obscura_failure_removes_its_temporary_directory() {
+    async fn launch_failure_removes_its_temporary_directory() {
         let before = private_temp_dir_names();
-        let error = match BrowserClient::launch_obscura(ObscuraOptions::new("/bin/false")).await {
+        let error = match BrowserClient::launch(LaunchOptions::new("/bin/false")).await {
             Ok(_) => panic!("an executable that never binds a port must fail the launch"),
             Err(error) => error,
         };

@@ -4,11 +4,10 @@
       "kind": "method",
       "id": "StealthySession.__init__",
       "level": "verified",
-      "rust": "PageSettings / LaunchOptions / ObscuraOptions / AdditionalArgs (crates/rustscrapling-browser/src/settings.rs, lib.rs, options.rs) と MCP browser_open の引数",
+      "rust": "PageSettings / LaunchOptions / AdditionalArgs (crates/rustscrapling-browser/src/settings.rs, lib.rs, options.rs) と MCP browser_open の引数",
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::session_defaults_and_launch_arguments_match_upstream",
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::page_settings_are_observable_in_the_page",
-        "crates/rustscrapling-browser/tests/upstream_session_parity.rs::obscura_applies_the_emulation_it_supports",
         "crates/rustscrapling-browser/tests/ad_domains.rs::block_ads_unions_the_caller_list_with_the_builtin_domains",
         "crates/rustscrapling-browser/tests/additional_args_mock.rs::every_supported_option_reaches_the_page",
         "crates/rustscrapling-browser/tests/additional_args_mock.rs::unsupported_options_are_refused_before_anything_is_applied",
@@ -23,13 +22,13 @@
         "crates/rustscrapling-mcp/tests/init_script_backend.rs::browser_open_registers_the_configured_script",
         "crates/rustscrapling-cli/tests/init_script_command.rs::extract_fetch_runs_the_init_script_before_the_page_scripts"
       ],
-      "notes": "Rust にはコンストラクタではなく構造体フィールドとMCP引数。既定は headless 起動・locale/timezone/user_agent 未指定・cookies空。timezone だけは指定時に実際の効き目を読み戻して検証する(下記)。`block_ads` は本家と同じく利用者の `blocked_domains` と組み込み広告ドメイン表の和を取る(`resolve_blocked_domains`)。`record_requests`/`max_recorded_requests` は `capture_network`(取得の有無)と `max_recorded_requests`(既定1000、0は型付きエラー)に対応する。`additional_args` は Playwright のコンテキストオプションのうち CDP で表現できる13キーだけを `parse_additional_args` が受理し、残りは `AdditionalArgsError::Unsupported`(ブラウザ層)で名前付きに拒否する。MCP の `additional_args` 引数の配線は別担当。 kwargs配置は D-035: `max_pages`=spider層、`selector_config`/`proxy_rotator`=HTTP層、`extra_flags`=`LaunchOptions.extra_args`、`dns_over_https`=CLI起動フラグ(D-034)、`user_data_dir`=D-010承認済み差分、`page_action`/`page_setup`=Plan 1.2隣接の対象外、 `init_script`=`InitScript`（上流`_is_invalid_file_path`と同じ順序・文言で存在/ファイル種別/絶対パスを検証して一度だけ読み、失敗は`invalid_arguments`）で受け取り、`LaunchOptions.init_script`/`ObscuraOptions.init_script`/`BrowserClient::with_init_script`から起動時に渡す。適用は`BrowserClient::open_page`がCDP `Page.addScriptToEvaluateOnNewDocument`をページ作成時に1回送る形で、以後の全ナビゲーションの文書スクリプトより先に走る（Chrome・Obscura v0.2.7とも実装あり）。拒否は`Protocol`にコマンド名を入れて返し、半端なページは閉じる。MCPの引数には無い（上流`StealthFetchParams`にフィールドが無い）ため、MCP実行器ではサーバ起動設定`RuntimeBackend::with_init_script`、CLIでは`extract fetch --init-script`と`fetch|stealth|auto --init-script`として公開する。"
+      "notes": "Rust にはコンストラクタではなく構造体フィールドとMCP引数。既定は headless 起動・locale/timezone/user_agent 未指定・cookies空。timezone だけは指定時に実際の効き目を読み戻して検証する(下記)。`block_ads` は本家と同じく利用者の `blocked_domains` と組み込み広告ドメイン表の和を取る(`resolve_blocked_domains`)。`record_requests`/`max_recorded_requests` は `capture_network`(取得の有無)と `max_recorded_requests`(既定1000、0は型付きエラー)に対応する。`additional_args` は Playwright のコンテキストオプションのうち CDP で表現できる13キーだけを `parse_additional_args` が受理し、残りは `AdditionalArgsError::Unsupported`(ブラウザ層)で名前付きに拒否する。MCP の `additional_args` 引数の配線は別担当。 kwargs配置は D-035: `max_pages`=spider層、`selector_config`/`proxy_rotator`=HTTP層、`extra_flags`=`LaunchOptions.extra_args`、`dns_over_https`=CLI起動フラグ(D-034)、`user_data_dir`=D-010承認済み差分、`page_action`/`page_setup`=Plan 1.2隣接の対象外、 `init_script`=`InitScript`（上流`_is_invalid_file_path`と同じ順序・文言で存在/ファイル種別/絶対パスを検証して一度だけ読み、失敗は`invalid_arguments`）で受け取り、`LaunchOptions.init_script`/`BrowserClient::with_init_script`から起動時に渡す。適用は`BrowserClient::open_page`がCDP `Page.addScriptToEvaluateOnNewDocument`をページ作成時に1回送る形で、以後の全ナビゲーションの文書スクリプトより先に走る。拒否は`Protocol`にコマンド名を入れて返し、半端なページは閉じる。MCPの引数には無い（上流`StealthFetchParams`にフィールドが無い）ため、MCP実行器ではサーバ起動設定`RuntimeBackend::with_init_script`、CLIでは`extract fetch --init-script`と`fetch|stealth|auto --init-script`として公開する。"
     },
     {
       "kind": "method",
       "id": "StealthySession.start",
       "level": "verified",
-      "rust": "BrowserClient::launch / launch_obscura / connect + open_page + RuntimeBackend::reject_registered_session_id（二重 start 拒否）",
+      "rust": "BrowserClient::launch / connect + open_page + RuntimeBackend::reject_registered_session_id（二重 start 拒否）",
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::page_settings_are_observable_in_the_page",
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::navigation_returns_rendered_dom_and_final_url",
@@ -46,15 +45,15 @@
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::navigation_returns_rendered_dom_and_final_url",
         "crates/rustscrapling-mcp/tests/browser_options.rs::browser_session_and_fetch_options_take_effect",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::fetch_once_renders_javascript"
+        "crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::fetch_once_renders_javascript"
       ],
-      "notes": "google_search/extra_headers/blocked_domains/disable_resources/network_idle/wait_selector/wait/pierce_shadow/solve_cloudflare を反映し、リクエスト後に対象設定を戻す。Chrome と Obscura の両方で実ブラウザ E2E。"
+      "notes": "google_search/extra_headers/blocked_domains/disable_resources/network_idle/wait_selector/wait/pierce_shadow/solve_cloudflare を反映し、リクエスト後に対象設定を戻す。Chrome で実ブラウザ E2E。"
     },
     {
       "kind": "method",
       "id": "AsyncStealthySession.__init__",
       "level": "verified",
-      "rust": "PageSettings / LaunchOptions / ObscuraOptions(Rustは非同期実装のみ)",
+      "rust": "PageSettings / LaunchOptions(Rustは非同期実装のみ)",
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::session_defaults_and_launch_arguments_match_upstream",
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::page_settings_are_observable_in_the_page",
@@ -67,7 +66,7 @@
       "kind": "method",
       "id": "AsyncStealthySession.start",
       "level": "verified",
-      "rust": "BrowserClient::launch / launch_obscura / connect + open_page + RuntimeBackend::reject_registered_session_id（二重 start 拒否）",
+      "rust": "BrowserClient::launch / connect + open_page + RuntimeBackend::reject_registered_session_id（二重 start 拒否）",
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::page_settings_are_observable_in_the_page",
         "crates/rustscrapling-mcp/tests/upstream_session_parity.rs::browser_open_rejects_a_duplicate_session_before_launching_a_second_browser",
@@ -93,7 +92,7 @@
       "rust": "CdpBackend::get_options + BrowserClient::get (CLI stealth)、MCP browser_fetch_once",
       "tests": [
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::navigation_returns_rendered_dom_and_final_url",
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::fetch_once_renders_javascript",
+        "crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::fetch_once_renders_javascript",
         "crates/rustscrapling-mcp/tests/browser_options.rs::browser_session_and_fetch_options_take_effect"
       ],
       "notes": "ワンショット取得は Google referer、30秒ナビゲーション、起動時のみ headless UA 補正と 1920x1080 viewport。selector_config は Rust 側の解析引数に未接続(partial 要素)。"
@@ -104,7 +103,7 @@
       "level": "verified",
       "rust": "MCP browser_fetch_once / BrowserClient::get",
       "tests": [
-        "crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::fetch_once_renders_javascript",
+        "crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::fetch_once_renders_javascript",
         "crates/rustscrapling-browser/tests/upstream_session_parity.rs::navigation_returns_rendered_dom_and_final_url"
       ],
       "notes": "Rust は async のみ。fetch と同じ実装を共有する。"

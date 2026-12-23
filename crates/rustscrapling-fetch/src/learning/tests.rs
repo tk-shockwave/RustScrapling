@@ -181,16 +181,21 @@ fn reward_formula_scores_success_content_and_latency_penalty() {
 }
 
 #[test]
+fn telemetry_written_before_the_engine_was_renamed_still_counts() {
+    assert_eq!(BanditArm::from_label("obscura"), Some(BanditArm::Browser));
+}
+
+#[test]
 fn d041_excludes_chrome_for_non_cloudflare_hosts_and_allows_for_cloudflare() {
     assert!(!BanditArm::Chrome.allowed_for_host(false));
     assert!(BanditArm::Chrome.allowed_for_host(true));
     assert_eq!(
         BanditArm::eligible_arms(false),
-        &[BanditArm::Http, BanditArm::Obscura]
+        &[BanditArm::Http, BanditArm::Browser]
     );
     assert_eq!(
         BanditArm::eligible_arms(true),
-        &[BanditArm::Http, BanditArm::Obscura, BanditArm::Chrome]
+        &[BanditArm::Http, BanditArm::Browser, BanditArm::Chrome]
     );
 
     let path = temp_db_path("d041");
@@ -229,7 +234,7 @@ fn d041_excludes_chrome_for_non_cloudflare_hosts_and_allows_for_cloudflare() {
         store
             .eligible_arms_for_domain("plain.example", false)
             .unwrap(),
-        vec![BanditArm::Http, BanditArm::Obscura]
+        vec![BanditArm::Http, BanditArm::Browser]
     );
     let plain_summaries = store
         .arm_summaries_for_domain("plain.example", false, &cfg)
@@ -272,7 +277,7 @@ fn d041_excludes_chrome_for_non_cloudflare_hosts_and_allows_for_cloudflare() {
     assert!(store.domain_has_cloudflare_history("cf.example").unwrap());
     assert_eq!(
         store.eligible_arms_for_domain("cf.example", false).unwrap(),
-        vec![BanditArm::Http, BanditArm::Obscura, BanditArm::Chrome]
+        vec![BanditArm::Http, BanditArm::Browser, BanditArm::Chrome]
     );
     let cf_summaries = store
         .arm_summaries_for_domain("cf.example", false, &cfg)
@@ -316,7 +321,7 @@ fn arm_summary_aggregates_metrics_and_never_selects_zero_success_arm() {
         .record_request_outcome(&RequestOutcome {
             domain: "spa.example".into(),
             tier: FetchTier::Browser,
-            arm: BanditArm::Obscura,
+            arm: BanditArm::Browser,
             elapsed_ms: 600,
             content_chars: 2_500,
             block_kind: BlockKind::None,
@@ -328,7 +333,7 @@ fn arm_summary_aggregates_metrics_and_never_selects_zero_success_arm() {
         .record_request_outcome(&RequestOutcome {
             domain: "spa.example".into(),
             tier: FetchTier::Browser,
-            arm: BanditArm::Obscura,
+            arm: BanditArm::Browser,
             elapsed_ms: 400,
             content_chars: 1_500,
             block_kind: BlockKind::None,
@@ -342,23 +347,23 @@ fn arm_summary_aggregates_metrics_and_never_selects_zero_success_arm() {
         .unwrap();
     assert_eq!(summaries.len(), 2);
 
-    let obscura = summaries
+    let browser = summaries
         .iter()
-        .find(|s| s.arm == BanditArm::Obscura)
+        .find(|s| s.arm == BanditArm::Browser)
         .unwrap();
-    assert_eq!(obscura.attempts, 2);
-    assert_eq!(obscura.successes, 2);
-    assert_eq!(obscura.failures, 0);
-    assert!((obscura.avg_elapsed_ms - 500.0).abs() < 1e-9);
-    assert!((obscura.avg_content_chars - 2_000.0).abs() < 1e-9);
-    assert!((obscura.success_rate() - 1.0).abs() < 1e-9);
-    assert_eq!(obscura.last_recorded_at_unix_ms, 3000);
+    assert_eq!(browser.attempts, 2);
+    assert_eq!(browser.successes, 2);
+    assert_eq!(browser.failures, 0);
+    assert!((browser.avg_elapsed_ms - 500.0).abs() < 1e-9);
+    assert!((browser.avg_content_chars - 2_000.0).abs() < 1e-9);
+    assert!((browser.success_rate() - 1.0).abs() < 1e-9);
+    assert_eq!(browser.last_recorded_at_unix_ms, 3000);
 
     let best = store
         .best_arm_for_domain("spa.example", false, &cfg)
         .unwrap()
         .unwrap();
-    assert_eq!(best.arm, BanditArm::Obscura);
+    assert_eq!(best.arm, BanditArm::Browser);
 
     let _ = std::fs::remove_file(&path);
 }
@@ -427,11 +432,11 @@ async fn recording_failure_never_breaks_success_or_masks_fetch_error() {
     // D-041 fallback remains safe even when the telemetry table is unavailable.
     assert_eq!(
         fetcher.eligible_arms_for_url("https://safe.example/article", false),
-        vec![BanditArm::Http, BanditArm::Obscura]
+        vec![BanditArm::Http, BanditArm::Browser]
     );
     assert_eq!(
         fetcher.eligible_arms_for_url("https://safe.example/article", true),
-        vec![BanditArm::Http, BanditArm::Obscura, BanditArm::Chrome]
+        vec![BanditArm::Http, BanditArm::Browser, BanditArm::Chrome]
     );
 
     let _ = std::fs::remove_file(&path);

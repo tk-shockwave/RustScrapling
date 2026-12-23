@@ -545,7 +545,7 @@ impl BrowserBackend for PanicAnonBrowser {
             self.calls.fetch_add(1, Ordering::SeqCst);
             Err(FetchError::new(
                 FetchErrorKind::Browser,
-                "anonymous/Obscura browser must never be used for authenticated fetches",
+                "anonymous browser must never be used for authenticated fetches",
                 "",
             ))
         })
@@ -637,7 +637,7 @@ async fn preauthorized_sso_refreshes_expired_cookie_without_user_interaction() {
     assert_eq!(
         anon_calls.load(Ordering::SeqCst),
         0,
-        "anonymous/Obscura browser must never run for granted domains"
+        "anonymous browser must never run for granted domains"
     );
 
     let grant = store.get_grant("127.0.0.1").unwrap().unwrap();

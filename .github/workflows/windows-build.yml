@@ -3,7 +3,7 @@ name: Windows build
 # Windows 版 rustscrapling.exe を作る。research-stack を Windows で動かすときの配布物。
 # main への push と統合 PR で、unix 専用のコードが Windows のビルドを壊して
 # いないことを確かめる。ビルドのあと、起動確認（--version / --help / ローカル HTML
-# の抽出）、導入処理の単体試験、Obscura の導入と localhost の描画まで行う。
+# の抽出）、導入処理の単体試験、Chrome の導入と localhost の描画まで行う。
 on:
   push:
     branches:
@@ -84,25 +84,25 @@ jobs:
           exit 0
       - name: Unit tests of browser installation and discovery
         run: cargo +stable test --release --locked -p rustscrapling-cli -p rustscrapling-browser -p rustscrapling-http --lib --bins -- install default_roots
-      - name: Install Obscura and render a localhost page with it
+      - name: Install Chrome and render a localhost page with it
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $exe = Join-Path $PWD "target\release\rustscrapling.exe"
           $env:RUSTSCRAPLING_BROWSERS_PATH = Join-Path $env:RUNNER_TEMP "browsers"
-          & $exe install obscura
-          if ($LASTEXITCODE -ne 0) { throw "install obscura failed with $LASTEXITCODE" }
+          & $exe install chrome
+          if ($LASTEXITCODE -ne 0) { throw "install chrome failed with $LASTEXITCODE" }
           $site = Join-Path $env:RUNNER_TEMP "site"
           New-Item -ItemType Directory -Force -Path $site | Out-Null
-          '<html><body><main><h1>Obscura check</h1><p id="js"></p><script>document.getElementById("js").textContent="rendered-by-js"</script></main></body></html>' | Set-Content -Path (Join-Path $site "index.html") -Encoding ascii
+          '<html><body><main><h1>Browser check</h1><p id="js"></p><script>document.getElementById("js").textContent="rendered-by-js"</script></main></body></html>' | Set-Content -Path (Join-Path $site "index.html") -Encoding ascii
           $server = Start-Process python -PassThru -ArgumentList "-m", "http.server", "8762", "--bind", "127.0.0.1", "--directory", "`"$site`""
           try {
             Start-Sleep -Seconds 3
-            # No --obscura-path: the installed Obscura has to be found by itself.
+            # No --chrome-path: the installed Chrome has to be found by itself.
             $out = (& $exe auto --tier browser http://127.0.0.1:8762/ --format json) -join "`n"
             if ($LASTEXITCODE -ne 0) { throw "fetch failed with $LASTEXITCODE" }
             Write-Host $out
-            if ($out -notmatch "rendered-by-js") { throw "the page was not rendered by Obscura" }
+            if ($out -notmatch "rendered-by-js") { throw "the page was not rendered by the browser" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }

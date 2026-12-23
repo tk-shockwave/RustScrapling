@@ -521,7 +521,7 @@ impl Shared {
                 let probed = prev.and_then(|record| record.probed).or(Some(now_learn));
                 // Keep the Cloudflare-Chrome flag across HTTP clearance replays
                 // (D-049): clearances live only in memory, so after a restart this
-                // host still needs Chrome. A non-fallback browser success (Obscura)
+                // host still needs Chrome. A non-fallback browser success
                 // clears it.
                 let cloudflare_chrome = used_chrome_cloudflare(&result)
                     || (result.tier == FetchTier::Http
@@ -1909,7 +1909,7 @@ impl DaemonServer {
     }
 
     /// Attach a lock-free telemetry callback returning [`WarmPoolStatus`]
-    /// for `DaemonRequest::Status` (De-Obscura Pillar B).
+    /// for `DaemonRequest::Status`.
     pub fn set_warm_pool_stats(&self, provider: WarmPoolStatsFn) {
         *write_sync(&self.shared.warm_pool_stats) = Some(provider);
     }
@@ -2001,7 +2001,7 @@ mod cloudflare_prewarm_state_tests {
         client.stop().await.unwrap();
         daemon.wait().await.unwrap();
 
-        // 2) Restart with only HTTP + Obscura hosts: still no Chrome pre-warm.
+        // 2) Restart with only HTTP + plain browser hosts: still no Chrome pre-warm.
         let backend = Arc::new(ScriptedBackend(Mutex::new(VecDeque::from([
             ok_page(
                 "https://cf.example/",
@@ -2014,7 +2014,7 @@ mod cloudflare_prewarm_state_tests {
         let daemon = DaemonServer::start(cfg.clone(), backend).await.unwrap();
         assert!(
             !daemon.has_cloudflare_chrome_hosts(),
-            "HTTP and Obscura hosts must not trigger Chrome pre-warm"
+            "HTTP and plain browser hosts must not trigger Chrome pre-warm"
         );
         let client = DaemonClient::discover(&state_file).await.unwrap().unwrap();
         client

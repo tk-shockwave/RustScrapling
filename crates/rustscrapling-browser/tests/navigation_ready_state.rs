@@ -1,5 +1,5 @@
 //! A CDP server that commits a navigation without ever emitting the main
-//! frame's `load`. Obscura v0.2.7 drops the whole load phase when its own
+//! frame's `load`. Some servers drop the whole load phase when their own
 //! navigation lifecycle ends in the failed state, and webscraper.io then read
 //! as `Page.loadEventFired` timeout even though the document was parsed. The
 //! wait now finishes on `document.readyState`; the caller's deadline is not
@@ -137,7 +137,7 @@ async fn a_document_stuck_in_loading_still_times_out() {
     );
 }
 
-/// Obscura reports the navigation's loader id on the lifecycle stream but a
+/// Some servers report the navigation's loader id on the lifecycle stream but a
 /// different one on `frameNavigated` for a challenged document (observed on
 /// datatracker.ietf.org: the load events were all there, but the frame event
 /// never matched, so the wait ran to the deadline).

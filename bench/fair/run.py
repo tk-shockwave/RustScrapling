@@ -52,7 +52,6 @@ def _find_venv() -> Path:
 
 DEFAULT_VENV = _find_venv()
 RS_BIN = os.environ.get("RUSTSCRAPLING_BIN", "/home/inouemasaki/services/research-stack/bin/rustscrapling")
-RS_OBSCURA = os.environ.get("RUSTSCRAPLING_OBSCURA_PATH", "/home/inouemasaki/services/research-stack/bin/obscura")
 RS_CHROME = os.environ.get(
     "RUSTSCRAPLING_CHROME_PATH",
     "/home/inouemasaki/services/research-stack/chrome/chrome-156.0.8078.80-linux64/chrome-linux64/chrome")
@@ -184,7 +183,6 @@ def base_env(venv: Path, tool: dict, tmp: str) -> dict:
     env["XDG_CACHE_HOME"] = str(venv / "cache")
     if tool.get("rs"):
         env["RUSTSCRAPLING_BIN"] = RS_BIN
-        env["RUSTSCRAPLING_OBSCURA_PATH"] = RS_OBSCURA
         env["RUSTSCRAPLING_CHROME_PATH"] = RS_CHROME
     if tool.get("crawl4ai"):
         env["CRAWL4_AI_BASE_DIRECTORY"] = tmp
@@ -200,7 +198,7 @@ class Daemon:
         self.pid: int | None = None
         self.extra_env = dict(extra_env or {})
         self.env = {"HOME": os.environ["HOME"], "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
-                    "RUSTSCRAPLING_OBSCURA_PATH": RS_OBSCURA, "RUSTSCRAPLING_CHROME_PATH": RS_CHROME}
+                    "RUSTSCRAPLING_CHROME_PATH": RS_CHROME}
         self.env.update(self.extra_env)
 
     def start(self):
@@ -299,8 +297,7 @@ def collect_meta(venv: Path, tools: list[str], args, urls_version) -> dict:
         "proxy": "なし",
         "network_note": args.network_note,
         "rustscrapling": {"bin": RS_BIN, "sha256": sha256_file(RS_BIN), "version": cmd_out([RS_BIN, "--version"]),
-                          "chrome": cmd_out([RS_CHROME, "--version"]), "chrome_path": RS_CHROME,
-                          "obscura_sha256": sha256_file(RS_OBSCURA)},
+                          "chrome": cmd_out([RS_CHROME, "--version"]), "chrome_path": RS_CHROME},
         "python": platform.python_version(),
         "packages": {n: pkg(n) for n in ("scrapling", "patchright", "playwright", "curl_cffi", "camoufox",
                                          "crawl4ai", "psutil")},

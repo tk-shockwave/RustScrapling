@@ -22,7 +22,6 @@ pub(crate) fn daemon_compatible(options: &RequestOptions) -> bool {
         && !options.no_redirects
         && options.ca_bundle.is_none()
         && options.chrome_path.is_none()
-        && options.obscura_path.is_none()
         && options.cdp_url.is_none()
         && options.data.is_none()
         // The daemon owns its browser, so per-command script or wait overrides

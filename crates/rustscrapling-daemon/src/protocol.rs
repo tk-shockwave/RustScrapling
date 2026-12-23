@@ -151,8 +151,8 @@ pub struct LimitBreakInfo {
     pub profile: Option<String>,
 }
 
-/// Atomic telemetry snapshot for the daemon's warm browser-context pool
-/// (De-Obscura Pillar B). Absent from older daemons, where all fields default
+/// Atomic telemetry snapshot for the daemon's warm browser-context pool.
+/// Absent from older daemons, where all fields default
 /// to zero.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WarmPoolStatus {
@@ -216,7 +216,7 @@ pub struct Status {
     /// Number of failed browser session requests (#154).
     #[serde(default)]
     pub session_browser_errors: u64,
-    /// Warm browser context pool telemetry (De-Obscura Pillar B). Absent from
+    /// Warm browser context pool telemetry. Absent from
     /// an older daemon's answer, which is read as all zeroes.
     #[serde(default)]
     pub warm_pool: WarmPoolStatus,

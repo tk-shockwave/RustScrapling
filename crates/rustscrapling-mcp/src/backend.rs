@@ -10,13 +10,12 @@ use std::{
 use rmcp::model::{CallToolResult, ContentBlock};
 use rustscrapling_browser::{
     detect_block, parse_additional_args, AdditionalArgs, AdditionalArgsError, BrowserAction,
-    BrowserClient, BrowserOriginState, BrowserPage, ElementState, InitScript, LaunchOptions,
-    LoadState, NetworkRecord, ObscuraOptions, PageSettings, ProxyConfig,
+    BrowserClient, BrowserPage, ElementState, InitScript, LaunchOptions, LoadState, NetworkRecord,
+    PageSettings, ProxyConfig,
 };
 use rustscrapling_extract::compat::{convert_content, ContentFormat};
 use rustscrapling_fetch::{
-    challenge_detected, ladder_page_improves, ladder_page_reason, FallbackNote, FallbackReason,
-    FetchTier, LimitBreakError, LimitBreakReceipt, LimitBreakRuntime,
+    challenge_detected, FetchTier, LimitBreakError, LimitBreakReceipt, LimitBreakRuntime,
 };
 use rustscrapling_http::{
     decode_body, CookieJar, HttpClient, HttpOptions, HttpRequest, HttpResponse,
@@ -34,7 +33,6 @@ use self::action::parse_action;
 use self::args::{network_integer, number, opt_bool, opt_str, required, scalar};
 use self::state_file::state_file_path;
 use self::time::rfc3339_micros_now;
-use crate::browser_state;
 use crate::session_manager::{AddOptions, SessionLifecycle, SessionManager};
 use crate::validate::{self, ConfigModel};
 
@@ -158,23 +156,6 @@ enum Engine {
         page: Box<BrowserPage>,
         last_url: Option<String>,
         network: NetworkHistory,
-        /// The engine a page the primary cannot serve is retried on, when the
-        /// caller pinned no engine. `None` once it has been used (or when the
-        /// session was opened on a pinned engine), so the ladder switches once.
-        fallback: Option<BrowserSource>,
-        /// A switch recorded before the first fetch (the primary could not
-        /// start), carried into the next fetch result.
-        note: Option<FallbackNote>,
-        /// Upstream `additional_args` given to `browser_open`. They are context
-        /// options, so the engine the ladder switches to must apply them to its
-        /// page as well (D-034). Deep in `settings` they cannot travel:
-        /// `list_sessions` reports the scalar settings upstream reports.
-        additional_args: Value,
-        /// The validated proxy this session was opened with, if any. It is a
-        /// launch option, so the fallback engine of the ladder needs it too;
-        /// it is kept out of `settings` because a credential must never be
-        /// reported back (`Debug` on `ProxyConfig` redacts it, D-035).
-        proxy: Option<ProxyConfig>,
     },
 }
 
@@ -183,79 +164,8 @@ enum Engine {
 enum BrowserSource {
     /// An externally managed browser reached over a CDP websocket.
     Endpoint(String),
-    /// `obscura serve`, launched and stopped by this process.
-    Obscura(PathBuf),
     /// Chrome/Chromium with a private temporary profile.
     Chrome(PathBuf),
-}
-
-impl BrowserSource {
-    /// The name this engine carries in a `fallback=…` note; the same words the
-    /// CLI's `BrowserLadder` writes.
-    fn label(&self) -> &'static str {
-        match self {
-            Self::Endpoint(_) => "cdp",
-            Self::Obscura(_) => "obscura",
-            Self::Chrome(_) => "chrome",
-        }
-    }
-}
-
-/// The engines a browser tool starts, in the order they are tried.
-struct BrowserPlan {
-    primary: BrowserSource,
-    /// Tried once when the primary is refused, too thin, or cannot start.
-    fallback: Option<BrowserSource>,
-}
-
-impl BrowserPlan {
-    /// The engine name a note records; `none` when there is nothing to switch
-    /// to (only used in messages).
-    fn fallback_label(&self) -> &'static str {
-        self.fallback.as_ref().map_or("none", BrowserSource::label)
-    }
-}
-
-/// The engine order for one tool call: an explicit `cdp_url` or
-/// `executable_path` is used alone, and the default (neither) is Obscura with
-/// Chrome behind it. A visible window and a Chromium launch switch are Chrome
-/// capabilities — Obscura has neither, and it only takes `obscura serve`
-/// options — so `headless: false` and a Chromium-only switch start Chrome
-/// directly.
-fn resolve_browser_plan(
-    pinned: Option<BrowserSource>,
-    chrome_only: bool,
-    obscura: Option<PathBuf>,
-    chrome: Option<PathBuf>,
-) -> Result<BrowserPlan, BackendError> {
-    if let Some(primary) = pinned {
-        return Ok(BrowserPlan {
-            primary,
-            fallback: None,
-        });
-    }
-    match (if chrome_only { None } else { obscura }, chrome) {
-        (Some(primary), Some(fallback)) => Ok(BrowserPlan {
-            primary: BrowserSource::Obscura(primary),
-            fallback: Some(BrowserSource::Chrome(fallback)),
-        }),
-        (Some(primary), None) => Ok(BrowserPlan {
-            primary: BrowserSource::Obscura(primary),
-            fallback: None,
-        }),
-        (None, Some(primary)) => Ok(BrowserPlan {
-            primary: BrowserSource::Chrome(primary),
-            fallback: None,
-        }),
-        (None, None) => Err(BackendError::new(
-            "browser_unavailable",
-            if chrome_only {
-                "Chrome executable not found; set SCRAPLING_EXECUTABLE_PATH or run `rustscrapling install`"
-            } else {
-                "Chrome executable not found and Obscura is not installed; run `rustscrapling install obscura`, or set SCRAPLING_EXECUTABLE_PATH"
-            },
-        )),
-    }
 }
 
 /// Destination policy for servers reachable by other machines (Plan 7.1):
@@ -1241,39 +1151,38 @@ impl RuntimeBackend {
         }
     }
 
-    /// Which engines this call may use, in order. Refuses `additional_args`
-    /// this port cannot apply, before anything starts.
-    fn browser_plan(&self, args: &Map<String, Value>) -> Result<BrowserPlan, BackendError> {
+    /// The engine this call uses: an explicit `cdp_url` or `executable_path`,
+    /// otherwise the installed Chrome. Refuses `additional_args` this port
+    /// cannot apply, before anything starts.
+    fn browser_source(&self, args: &Map<String, Value>) -> Result<BrowserSource, BackendError> {
         // Parse now, so a refused option names itself before a browser is
         // launched; `open_configured_page` parses it again to apply it.
         additional_args(args)?;
         // Upstream `PlaywrightConfig.__post_init__` validates the proxy before
         // anything starts.
         let proxy = browser_proxy(args)?;
-        let pinned = if let Some(cdp) = opt_str(args, "cdp_url")? {
+        if let Some(cdp) = opt_str(args, "cdp_url")? {
             if proxy.is_some() {
                 return Err(BackendError::new(
                     "unsupported_option",
                     "'proxy' cannot be applied to a browser reached over 'cdp_url': an attached browser keeps the egress it was started with",
                 ));
             }
-            Some(BrowserSource::Endpoint(cdp.to_owned()))
-        } else {
-            opt_str(args, "executable_path")?.map(|path| BrowserSource::Chrome(PathBuf::from(path)))
-        };
-        // Proxy credentials are answered over the CDP `Fetch` domain, which
-        // only Chrome in this port implements (D-035); Obscura is skipped
-        // rather than started and refused, like `dns_over_https` (D-034).
-        let credentials = proxy.as_ref().is_some_and(ProxyConfig::has_credentials);
-        resolve_browser_plan(
-            pinned,
-            credentials || !opt_bool(args, "headless", true)? || self.dns_over_https,
-            rustscrapling_browser::installed::obscura_executable(),
-            default_chrome(),
-        )
+            return Ok(BrowserSource::Endpoint(cdp.to_owned()));
+        }
+        opt_str(args, "executable_path")?
+            .map(PathBuf::from)
+            .or_else(default_chrome)
+            .map(BrowserSource::Chrome)
+            .ok_or_else(|| {
+                BackendError::new(
+                    "browser_unavailable",
+                    "Chrome executable not found; set SCRAPLING_EXECUTABLE_PATH or run `rustscrapling install`",
+                )
+            })
     }
 
-    /// Start (or attach to) one engine of the plan.
+    /// Start (or attach to) the engine.
     async fn launch_browser(
         &self,
         args: &Map<String, Value>,
@@ -1298,7 +1207,6 @@ impl RuntimeBackend {
                     .with_init_script(self.init_script.clone()))
             }
             BrowserSource::Chrome(path) => self.launch_chrome(args, path, proxy).await,
-            BrowserSource::Obscura(path) => self.launch_obscura(args, path, proxy).await,
         }
     }
 
@@ -1357,52 +1265,6 @@ impl RuntimeBackend {
         Ok(BrowserClient::launch(launch).await?)
     }
 
-    /// The default primary engine. Options that exist only as Chrome launch
-    /// flags cannot be honoured by Obscura, so they are refused rather than
-    /// silently dropped (`block_webrtc`, `allow_webgl`, `hide_canvas`,
-    /// `real_chrome` and the server-wide `dns_over_https`).
-    async fn launch_obscura(
-        &self,
-        args: &Map<String, Value>,
-        path: &Path,
-        proxy: Option<&ProxyConfig>,
-    ) -> Result<BrowserClient, BackendError> {
-        let mut chrome_only: Vec<&str> = Vec::new();
-        for key in ["block_webrtc", "allow_webgl", "hide_canvas", "real_chrome"] {
-            if args.get(key).is_some_and(|value| !value.is_null()) {
-                chrome_only.push(key);
-            }
-        }
-        if self.dns_over_https {
-            chrome_only.push("--dns-over-https");
-        }
-        if let Some(key) = chrome_only.first() {
-            return Err(BackendError::new(
-                "unsupported_option",
-                format!(
-                    "'{key}' is a Chrome launch option; pass executable_path to use Chrome, or omit it for the default Obscura engine"
-                ),
-            ));
-        }
-        if proxy.is_some_and(ProxyConfig::has_credentials) {
-            // Obscura v0.2.7 has no `Fetch.authRequired`, so the credential
-            // could only be dropped: name the engine instead.
-            return Err(BackendError::new(
-                "unsupported_option",
-                "'proxy' with a username/password needs Chrome (pass 'executable_path'): the Obscura build has no CDP proxy-auth hook",
-            ));
-        }
-        let mut launch = ObscuraOptions::new(path.to_path_buf());
-        if let Some(proxy) = proxy {
-            launch.proxy = Some(proxy.server().to_owned());
-        }
-        if self.policy.block_private {
-            launch.net_guard = Some(self.browser_net_guard());
-        }
-        launch.init_script = self.init_script.clone();
-        Ok(BrowserClient::launch_obscura(launch).await?)
-    }
-
     /// Session-level page settings shared by `browser_open` and
     /// `browser_fetch_once` (upstream `StealthySession` options).
     async fn open_configured_page(
@@ -1454,38 +1316,9 @@ impl RuntimeBackend {
         validate::validate(args, ConfigModel::Stealth)?;
         self.reject_registered_session_id(args).await?;
         self.check_browser_launch(args)?;
-        let plan = self.browser_plan(args)?;
-        // A primary that cannot start is recorded, not fatal: the fallback
-        // engine answers instead and the note travels with the next fetch.
-        let mut note = None;
-        let mut fallback = plan.fallback.clone();
-        // Parsed once: the ladder's second engine needs the same proxy, and a
-        // credential must not be re-read from the caller's JSON.
+        let source = self.browser_source(args)?;
         let proxy = browser_proxy(args)?;
-        let client = match self
-            .launch_browser(args, &plan.primary, proxy.as_ref())
-            .await
-        {
-            Ok(client) => client,
-            Err(primary_error) => match plan.fallback.as_ref() {
-                Some(secondary) => match self.launch_browser(args, secondary, proxy.as_ref()).await
-                {
-                    Ok(client) => {
-                        note = Some(FallbackNote {
-                            browser: secondary.label().to_owned(),
-                            reason: FallbackReason::Unavailable,
-                            primary_status: None,
-                        });
-                        // The session already runs on the fallback, so there is
-                        // nothing left to switch to.
-                        fallback = None;
-                        client
-                    }
-                    Err(error) => return Err(both_launch_errors(primary_error, error, &plan)),
-                },
-                None => return Err(primary_error),
-            },
-        };
+        let client = self.launch_browser(args, &source, proxy.as_ref()).await?;
         let page = match Self::open_configured_page(&client, args).await {
             Ok(page) => page,
             Err(error) => {
@@ -1501,10 +1334,6 @@ impl RuntimeBackend {
                 page: Box::new(page),
                 last_url: None,
                 network: NetworkHistory::default(),
-                fallback,
-                note,
-                additional_args: args.get("additional_args").cloned().unwrap_or(Value::Null),
-                proxy,
             },
             settings,
             "stealthy",
@@ -1543,15 +1372,13 @@ impl RuntimeBackend {
         let url = required(args, "url")?;
         self.check_destination(url).await?;
         let effective = self.apply_limitbreak_browser_args(args, url);
-        let plan = self.browser_plan(&effective)?;
-        let (capture, note) = self.capture_with_ladder(&effective, &plan).await?;
+        let capture = self.capture_once(&effective).await?;
         let no_sandbox = self.chrome_no_sandbox_enabled(&effective)?;
-        render_browser_with_note(
+        render_browser(
             &capture.body,
             &capture.final_url,
             capture.status,
             &effective,
-            note.as_ref(),
             self.limitbreak.as_deref(),
             no_sandbox,
         )
@@ -1570,11 +1397,8 @@ impl RuntimeBackend {
                 "Expected a browser session",
             ));
         }
-        let (fetched, pending) = {
-            let Engine::Browser {
-                client, page, note, ..
-            } = &mut session.engine
-            else {
+        let fetched = {
+            let Engine::Browser { client, page, .. } = &session.engine else {
                 unreachable!("the engine was checked above")
             };
             // Drop refusals recorded by an earlier call before this navigation.
@@ -1583,12 +1407,8 @@ impl RuntimeBackend {
             // D-027: report a refused destination as a policy error, not as a
             // browser error or an empty page.
             Self::check_browser_guard(client)?;
-            (fetched?, note.take())
+            fetched?
         };
-        // The ladder: with no pinned engine, a refused or thin page is retried
-        // once on the fallback, and the session continues on that engine.
-        let (fetched, switched) = self.escalate_session(&mut session, args, fetched).await?;
-        let note = switched.or(pending);
         let (mut body, final_url, mut status, captured) = (
             fetched.body,
             fetched.final_url,
@@ -1633,8 +1453,7 @@ impl RuntimeBackend {
                 }
             }
         }
-        // A challenge page is never a success, whether the primary or the
-        // fallback produced it (the ladder only adopts a cleared page).
+        // A challenge page is never a success.
         check_challenge(&body, status)?;
         if opt_str(args, "extraction_type")? == Some("snapshot") {
             let Engine::Browser { page, .. } = &session.engine else {
@@ -1650,7 +1469,6 @@ impl RuntimeBackend {
                 .await?;
             let mut result =
                 json!({"status":status.unwrap_or(0),"url":final_url,"content":[snapshot]});
-            record_note(&mut result, note.as_ref());
             let no_sandbox =
                 self.chrome_no_sandbox_enabled(&session_launch_args(&session.settings))?;
             record_sandbox_warning(&mut result, no_sandbox);
@@ -1658,231 +1476,40 @@ impl RuntimeBackend {
             return Ok(structured(result));
         }
         let no_sandbox = self.chrome_no_sandbox_enabled(&session_launch_args(&session.settings))?;
-        render_browser_with_note(
+        render_browser(
             &body,
             &final_url,
             status,
             args,
-            note.as_ref(),
             self.limitbreak.as_deref(),
             no_sandbox,
         )
     }
-    /// Fetch the call's URL on one engine: launch it, open a configured page,
-    /// navigate, and close both. No rendering, so a caller can compare engines.
-    async fn capture_once(
-        &self,
-        args: &Map<String, Value>,
-        source: &BrowserSource,
-    ) -> Result<Capture, CaptureFailure> {
-        // A proxy the caller asked for and upstream would refuse is their
-        // request, not a page defect: another engine must not accept it.
-        let proxy = browser_proxy(args)
-            .map_err(|error| CaptureFailure::new(error, FallbackReason::Error, false))?;
-        let client = self
-            .launch_browser(args, source, proxy.as_ref())
-            .await
-            .map_err(|error| CaptureFailure::new(error, FallbackReason::Unavailable, true))?;
+    /// Fetch the call's URL: launch the engine, open a configured page,
+    /// navigate, and close both.
+    async fn capture_once(&self, args: &Map<String, Value>) -> Result<Fetched, BackendError> {
+        let source = self.browser_source(args)?;
+        let proxy = browser_proxy(args)?;
+        let client = self.launch_browser(args, &source, proxy.as_ref()).await?;
         let page = match Self::open_configured_page(&client, args).await {
             Ok(page) => page,
             Err(error) => {
-                // A refused session setting is the caller's request, not a
-                // page defect: another engine must not silently accept it.
                 let _ = client.shutdown().await;
-                return Err(CaptureFailure::new(error, FallbackReason::Error, false));
+                return Err(error);
             }
         };
         let fetched = fetch_on_page(&page, args).await;
         let _ = page.close().await;
-        // D-027: a destination the guard refused is a policy refusal, so the
-        // ladder must not repeat it on another engine.
+        // D-027: a refused destination is a policy error, whatever the page
+        // looked like.
         if let Err(error) = Self::check_browser_guard(&client) {
-            let _ = client.shutdown().await;
-            return Err(CaptureFailure::new(error, FallbackReason::Blocked, false));
-        }
-        if let Err(error) = client.shutdown().await {
-            return Err(CaptureFailure::new(
-                error.into(),
-                FallbackReason::Error,
-                false,
-            ));
-        }
-        let fetched = fetched.map_err(CaptureFailure::from_backend)?;
-        if let Err(error) = check_challenge(&fetched.body, fetched.status) {
-            // Only a Cloudflare challenge goes to the other engine (D-041).
-            let cloudflare =
-                ladder_page_reason(fetched.status.unwrap_or(0), fetched.body.as_bytes()).is_some();
-            return Err(CaptureFailure::new(
-                error,
-                FallbackReason::Blocked,
-                cloudflare,
-            ));
-        }
-        Ok(Capture {
-            status: fetched.status,
-            final_url: fetched.final_url,
-            body: fetched.body,
-        })
-    }
-
-    /// Capture the URL on the plan's primary, switching to the fallback once
-    /// when the ladder's policy says the primary could not serve the page.
-    async fn capture_with_ladder(
-        &self,
-        args: &Map<String, Value>,
-        plan: &BrowserPlan,
-    ) -> Result<(Capture, Option<FallbackNote>), BackendError> {
-        let primary = self.capture_once(args, &plan.primary).await;
-        let Some(secondary) = plan.fallback.as_ref() else {
-            return primary
-                .map(|capture| (capture, None))
-                .map_err(|failure| failure.error);
-        };
-        match primary {
-            Ok(capture) => {
-                let Some(reason) =
-                    ladder_page_reason(capture.status.unwrap_or(0), capture.body.as_bytes())
-                else {
-                    return Ok((capture, None));
-                };
-                match self.capture_once(args, secondary).await {
-                    Ok(page) => {
-                        let improved = ladder_page_improves(
-                            (page.status.unwrap_or(0), page.body.as_bytes()),
-                            (capture.status.unwrap_or(0), capture.body.as_bytes()),
-                        );
-                        if !improved {
-                            return Ok((capture, None));
-                        }
-                        let note = FallbackNote {
-                            browser: secondary.label().to_owned(),
-                            reason,
-                            primary_status: capture.status,
-                        };
-                        Ok((page, Some(note)))
-                    }
-                    // The fallback failed: the primary's answer is still better
-                    // than an error, and it keeps its own status for callers.
-                    Err(_) => Ok((capture, None)),
-                }
-            }
-            Err(failure) if failure.escalate => match self.capture_once(args, secondary).await {
-                Ok(page) => {
-                    let note = FallbackNote {
-                        browser: secondary.label().to_owned(),
-                        reason: failure.reason,
-                        primary_status: None,
-                    };
-                    Ok((page, Some(note)))
-                }
-                // Neither engine produced a page: name both failures.
-                Err(other) => Err(both_capture_errors(failure, other.error, plan)),
-            },
-            Err(failure) => Err(failure.error),
-        }
-    }
-
-    /// Retry a session's fetch on the fallback engine when the primary could
-    /// not serve the page, and keep the session on it once it is better.
-    async fn escalate_session(
-        &self,
-        session: &mut Session,
-        args: &Map<String, Value>,
-        primary: Fetched,
-    ) -> Result<(Fetched, Option<FallbackNote>), BackendError> {
-        let (secondary, settings, additional_args, proxy) = {
-            let Engine::Browser {
-                fallback,
-                additional_args,
-                proxy,
-                ..
-            } = &session.engine
-            else {
-                return Ok((primary, None));
-            };
-            let Some(secondary) = fallback.clone() else {
-                return Ok((primary, None));
-            };
-            (
-                secondary,
-                session.settings.clone(),
-                additional_args.clone(),
-                proxy.clone(),
-            )
-        };
-        let Some(reason) = ladder_page_reason(primary.status.unwrap_or(0), primary.body.as_bytes())
-        else {
-            return Ok((primary, None));
-        };
-        // The session's open-time settings, so the fallback page keeps the
-        // locale, timezone and user agent the caller asked for (and its
-        // `additional_args`, which upstream keeps as context options).
-        let mut launch_args = session_launch_args(&settings);
-        if !additional_args.is_null() {
-            launch_args.insert("additional_args".to_owned(), additional_args);
-        }
-        let client = match self
-            .launch_browser(&launch_args, &secondary, proxy.as_ref())
-            .await
-        {
-            Ok(client) => client,
-            Err(_) => return Ok((primary, None)),
-        };
-        let page = match Self::open_configured_page(&client, &launch_args).await {
-            Ok(page) => page,
-            Err(_) => {
-                let _ = client.shutdown().await;
-                return Ok((primary, None));
-            }
-        };
-        let captured = fetch_on_page(&page, args).await;
-        if let Err(error) = Self::check_browser_guard(&client) {
-            let _ = page.close().await;
             let _ = client.shutdown().await;
             return Err(error);
         }
-        let captured = match captured {
-            Ok(captured) => captured,
-            Err(_) => {
-                let _ = page.close().await;
-                let _ = client.shutdown().await;
-                return Ok((primary, None));
-            }
-        };
-        let improved = challenge_reason(&captured).is_none()
-            && ladder_page_improves(
-                (captured.status.unwrap_or(0), captured.body.as_bytes()),
-                (primary.status.unwrap_or(0), primary.body.as_bytes()),
-            );
-        if !improved {
-            let _ = page.close().await;
-            let _ = client.shutdown().await;
-            return Ok((primary, None));
-        }
-        let note = FallbackNote {
-            browser: secondary.label().to_owned(),
-            reason,
-            primary_status: primary.status,
-        };
-        // The session continues on the fallback engine; the ladder switches
-        // once, so a second refusal is reported instead of switched again.
-        let Engine::Browser {
-            client: slot_client,
-            page: slot_page,
-            last_url,
-            fallback,
-            ..
-        } = &mut session.engine
-        else {
-            unreachable!("the caller checked the engine type")
-        };
-        let old_client = std::mem::replace(slot_client, Box::new(client));
-        let old_page = std::mem::replace(slot_page, Box::new(page));
-        *last_url = Some(captured.final_url.clone());
-        *fallback = None;
-        let _ = (*old_page).close().await;
-        let _ = (*old_client).shutdown().await;
-        Ok((captured, Some(note)))
+        client.shutdown().await?;
+        let fetched = fetched?;
+        check_challenge(&fetched.body, fetched.status)?;
+        Ok(fetched)
     }
 
     async fn browser_extract(&self, args: &Map<String, Value>) -> Outcome {
@@ -2055,25 +1682,7 @@ impl RuntimeBackend {
             ));
         };
         crate::extensions::guard_authenticated_mutation(last_url.as_deref(), "browser_save_state")?;
-        let (state, local_storage_via) = match client.save_state_for_page(page).await {
-            Ok(state) => (state, "cdp"),
-            Err(error) if browser_state::storage_domain_unavailable(&error) => {
-                // Obscura v0.2.7 has no `DOMStorage` domain and returns no
-                // storage key for the main frame. Save cookies and the active
-                // origin's localStorage through `Runtime.evaluate` instead;
-                // the file keeps Playwright's shape either way.
-                let mut state = client.save_cookies().await?;
-                if let Some((origin, items)) = browser_state::read_local_storage(page).await? {
-                    state.origins.push(BrowserOriginState {
-                        origin,
-                        local_storage: items,
-                        indexed_db: Vec::new(),
-                    });
-                }
-                (state, "runtime_evaluate")
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let state = client.save_state_for_page(page).await?;
         rustscrapling_browser::write_state_file(&path, &state)
             .await
             .map_err(BackendError::from)?;
@@ -2088,7 +1697,7 @@ impl RuntimeBackend {
             "contents": "playwright_storage_state",
             "origins": state.origins.len(),
             "indexed_db_databases": indexed_db_databases,
-            "local_storage_via": local_storage_via,
+            "local_storage_via": "cdp",
             "note": "Playwright storage_state shape (cookies and per-origin localStorage/IndexedDB); the file is never overwritten",
         })))
     }
@@ -2113,54 +1722,13 @@ impl RuntimeBackend {
         let state = rustscrapling_browser::read_state_file(&path)
             .await
             .map_err(BackendError::from)?;
-        let mut local_storage_via = "cdp";
-        match client.restore_state_for_page(page, &state).await {
-            Ok(()) => {}
-            Err(error) if browser_state::storage_domain_unavailable(&error) => {
-                // Same fallback for the restore side: cookies through
-                // `Storage.setCookies`, the active origin's localStorage
-                // through `Runtime.evaluate`. Without a storage domain only
-                // the page's own origin can be written, so a multi-origin file
-                // is refused before anything is modified.
-                if state.origins.len() > 1 {
-                    return Err(BackendError::new(
-                        "invalid_arguments",
-                        "only the active top-level origin can be restored without a CDP storage domain",
-                    ));
-                }
-                // Refuse an origin mismatch before any cookie or storage change.
-                if let Some(origin) = state.origins.first() {
-                    let Some(current) = browser_state::read_origin(page).await? else {
-                        return Err(no_local_storage());
-                    };
-                    if current != origin.origin {
-                        return Err(BackendError::new(
-                            "invalid_arguments",
-                            "saved localStorage origin differs from the current page origin",
-                        ));
-                    }
-                }
-                let mut cookies = state.clone();
-                cookies.origins.clear();
-                client.restore_state(&cookies).await?;
-                if let Some(origin) = state.origins.first() {
-                    browser_state::replace_local_storage(
-                        page,
-                        &origin.origin,
-                        &origin.local_storage,
-                    )
-                    .await?;
-                }
-                local_storage_via = "runtime_evaluate";
-            }
-            Err(error) => return Err(error.into()),
-        }
+        client.restore_state_for_page(page, &state).await?;
         Ok(structured(json!({
             "loaded": true,
             "path": required(args, "path")?,
             "contents": "playwright_storage_state",
             "origins": state.origins.len(),
-            "local_storage_via": local_storage_via,
+            "local_storage_via": "cdp",
             "note": "Cookies and per-origin localStorage/IndexedDB replaced from the file; reload the page to use the restored state",
         })))
     }
@@ -2424,15 +1992,6 @@ fn network_info(id: u64, record: &NetworkRecord) -> Value {
         "resource_type": record.resource_type.as_deref().unwrap_or("other").to_ascii_lowercase(),
         "status": record.status.unwrap_or(0),
     })
-}
-
-/// Upstream `save_state`/`load_state` need an HTTP(S) document; Playwright
-/// reports the same condition for an unopened or non-HTTP page.
-fn no_local_storage() -> BackendError {
-    BackendError::new(
-        "invalid_arguments",
-        "localStorage requires an HTTP(S) top-level page",
-    )
 }
 
 /// The ID a session is registered under: the caller's `session_id`, else the

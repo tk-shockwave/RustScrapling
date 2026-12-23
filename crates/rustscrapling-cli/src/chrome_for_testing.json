@@ -11,6 +11,11 @@
      "sha256": "b711c720f774be355197f32edf37e0651418ba036d92446ee2da19ac017540a7",
      "size": 201329937
     },
+    "linux-arm64": {
+     "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.80/linux-arm64/chrome-linux-arm64.zip",
+     "sha256": "1f496a826c9ba4d6a5f5bf2de686145fe718528c2cc3dbeb96b5893b89653724",
+     "size": 200722708
+    },
     "mac-arm64": {
      "url": "https://storage.googleapis.com/chrome-for-testing-public/156.0.8078.80/mac-arm64/chrome-mac-arm64.zip",
      "sha256": "8bc590d1b1acac042a000234c768f31830f25a3983a83ed5e067114c87c4cad1",

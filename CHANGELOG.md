@@ -16,8 +16,23 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 ### Added
 - The daemon drives a user-installed Lightpanda first and Chrome behind it when
   `RUSTSCRAPLING_LIGHTPANDA_PATH` is set (D-064).
+- `rustscrapling install` has a pinned Chrome for Testing for Linux arm64.
+
+### Removed
+- Obscura (D-073). The browser is Chrome, with Lightpanda in front of it when
+  the daemon is given one. `--obscura-path`, `install obscura`,
+  `RUSTSCRAPLING_OBSCURA_PATH` and `RUSTSCRAPLING_OBSCURA_MIRROR` are gone, and
+  so is `with_light_primary` in `rustscrapling-fetch`: every `BrowserLadder`
+  follows its rules. On 20 sites Obscura with Chrome behind it read 64 of 100
+  pages and Chrome alone 70, in less time but with more memory (3,073 MiB
+  against 1,896 at 4 fetches at a time).
 
 ### Changed
+- When a page needs a browser and none is found, Chrome for Testing (about
+  200 MB) is installed once, where it was Obscura before.
+  `RUSTSCRAPLING_NO_AUTO_INSTALL=1`, `--no-input` and `CI=true` still prevent
+  it. `install.sh` and `install.ps1` install Chrome for Testing as well;
+  `--with-chrome` is accepted and has no effect (D-073).
 - On Linux a headed Chrome no longer opens a window on the desktop. Set
   `RUSTSCRAPLING_SHOW_BROWSER=1` to see it.
 - The daemon's browsers leave a page as soon as its fetch is over, so its scripts and requests no longer use CPU between fetches. The caller does not wait for it. A browser attached with `--cdp-url` keeps its page (D-066).
@@ -28,11 +43,11 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 - With Lightpanda, a page whose text is ready no longer waits as long for slow images or scripts that hold back its `load` event.
 
 ### Fixed
+- `rustscrapling install chrome` finishes on Windows. It ran the new Chrome
+  with `--version`, which opens a window there and never returns.
 - `auto` without a daemon now goes on to the headed browser when headless Chrome is refused by a WAF, as the daemon already did. Before, a site such as `https://www.nytimes.com/` failed although the headed browser was served (#541).
 - A daemon browser still busy with a page an earlier fetch gave up on is
-  replaced before the next request. Obscura keeps loading
-  `https://www.rakuten.co.jp/` for about 30 s after the fetch fails, and the
-  next request on it timed out (#487, D-067).
+  replaced before the next request, which used to time out (#487, D-067).
 - `auto` no longer returns a thin HTTP page that needs JavaScript as a success
   when the browser fails or the time runs out. It returns the browser's typed
   error (for example `timeout`) instead. With no path left that sets it, the

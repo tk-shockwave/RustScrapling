@@ -35,11 +35,8 @@ pub use ax_snapshot::{
     AxValue, RawAxNode, DEFAULT_MAX_LABEL_CHARS,
 };
 pub use backend::{
-    default_browser_backend, emit_obscura_deprecation_notice_once,
-    format_obscura_deprecation_notice, is_obscura_fallback_enabled, obscura_fallback_allowed,
-    obscura_fallback_allowed_for, BackendCapabilities, BrowserBackend,
-    CHROME_PENDING_NAV_PROBE_GRACE, CHROME_THIN_PAGE_QUIET, CHROME_UNRESPONSIVE_PROBE_LIMIT,
-    OBSCURA_ALLOW_FALLBACK_ENV, OBSCURA_DEPRECATION_EVENT,
+    default_browser_backend, BackendCapabilities, BrowserBackend, CHROME_PENDING_NAV_PROBE_GRACE,
+    CHROME_THIN_PAGE_QUIET, CHROME_UNRESPONSIVE_PROBE_LIMIT,
 };
 pub use cloudflare::{detect_cloudflare, solve_cloudflare, CloudflareChallenge};
 pub use init_script::{InitScript, InitScriptError, INIT_SCRIPT_CDP_METHOD};
@@ -324,44 +321,6 @@ pub fn chrome_launch_args(options: &LaunchOptions, profile: &Path) -> Vec<String
     args
 }
 
-/// Options for launching an Obscura (`obscura serve`) CDP server.
-#[derive(Debug, Clone)]
-pub struct ObscuraOptions {
-    pub obscura_path: PathBuf,
-    /// Passed to `obscura serve --proxy`.
-    pub proxy: Option<String>,
-    /// `--stealth`: consistent fingerprint, plus TLS impersonation and
-    /// tracker blocking when Obscura was built with the `stealth` feature.
-    pub stealth: bool,
-    /// `--allow-private-network`: Obscura blocks loopback and private
-    /// destinations by default (SSRF guard). The launch paths here fetch
-    /// deterministic localhost fixtures, and Chrome — the fallback browser —
-    /// does not block them either, so parity requires allowing them. Callers
-    /// that need Obscura's stricter default can turn this off.
-    pub allow_private_network: bool,
-    /// D-027 destination guard: `obscura serve --proxy` points at the guard's
-    /// loopback proxy, and `--allow-private-network` is implied because the
-    /// proxy itself is loopback (a caller-supplied `proxy` is refused).
-    pub net_guard: Option<NetGuard>,
-    /// Upstream `init_script`. Obscura v0.2.7 implements the same CDP command
-    /// Chrome does (`addScriptToEvaluateOnNewDocument`), so the script is
-    /// registered per page here too, never silently dropped.
-    pub init_script: Option<InitScript>,
-}
-
-impl ObscuraOptions {
-    pub fn new(obscura_path: impl Into<PathBuf>) -> Self {
-        Self {
-            obscura_path: obscura_path.into(),
-            proxy: None,
-            stealth: true,
-            allow_private_network: true,
-            net_guard: None,
-            init_script: None,
-        }
-    }
-}
-
 /// Options for launching a user-installed Lightpanda (`lightpanda serve`) as a
 /// separate process. It is AGPL-3.0: RustScrapling only talks CDP to it and
 /// never bundles, links or downloads it.
@@ -600,12 +559,12 @@ fn remaining_until(deadline: tokio::time::Instant) -> Duration {
 }
 
 /// Pure decision function for whether to keep waiting past the base 8 s window (#98).
-/// Always keeps the full base `CONTENT_WAIT_MS` window for Obscura (D-048), then extends
+/// Always keeps the full base `CONTENT_WAIT_MS` window for an unknown server (D-048), then extends
 /// up to `MAX_ACTIVE_CONTENT_WAIT_MS` only while in-flight requests or recent DOM/text
 /// activity remain (without monkey-patching `setTimeout`).
 #[cfg(test)]
 pub(crate) fn should_extend_wait(elapsed: Duration, in_flight: bool, quiet: Duration) -> bool {
-    BrowserBackend::Obscura
+    BrowserBackend::External
         .capabilities()
         .should_extend_content_wait(Some(0), elapsed, in_flight, quiet)
 }
@@ -617,8 +576,8 @@ pub(crate) fn should_extend_wait(elapsed: Duration, in_flight: bool, quiet: Dura
 /// `after_solve` marks a page Chrome reached by solving a Cloudflare
 /// challenge. Such a page is often short by nature ("you passed"), and Chrome
 /// reports every request, so the wait also ends once the page has been still
-/// for [`SOLVED_PAGE_QUIET`]. Obscura reports idle before an app's data
-/// request lands (D-048), so its pages keep the full wait.
+/// for [`SOLVED_PAGE_QUIET`]. An unknown server may report idle before an
+/// app's data request lands (D-048), so its pages keep the full wait.
 async fn wait_after_load(
     page: &BrowserPage,
     wait: &PageWait,
@@ -654,8 +613,8 @@ async fn wait_after_load(
             let embedded_turnstile =
                 initial_challenge == Some(cloudflare::CloudflareChallenge::Embedded);
             if !is_interstitial {
-                // Wait for the content itself rather than for the network: Obscura
-                // reports idle before an app's data request lands, and a page's
+                // Wait for the content itself rather than for the network: a
+                // server may report idle before an app's data request lands, and a page's
                 // navigation text alone made the whole body look rendered (note.com).
                 let started = tokio::time::Instant::now();
                 let max_deadline =

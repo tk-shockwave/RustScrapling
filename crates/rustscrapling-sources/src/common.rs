@@ -430,7 +430,6 @@ pub fn build_passthrough_request_options(opts: PassthroughRequestOpts) -> Reques
         ca_bundle: opts.ca_bundle,
         data: None,
         chrome_path: None,
-        obscura_path: None,
         cdp_url: None,
         init_script: None,
         network_idle: false,

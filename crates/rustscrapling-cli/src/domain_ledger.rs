@@ -1,25 +1,19 @@
-//! Domain-Adaptive Backend Bandit & Obscura Graduation Engine (De-Obscura Pillar E).
+//! Domain-adaptive backend selection.
 //!
-//! Tracks per-domain, per-backend (`Http`, `Tier15Ssr`, `NativeChrome`, `Obscura`)
+//! Tracks per-domain, per-backend (`Http`, `Tier15Ssr`, `NativeChrome`)
 //! effective yield (meaningful non-bot-wall content, not merely HTTP 200), EWMA
 //! latency, and consecutive failure streaks.
 //!
-//! Provides a deterministic UCB1 + Graduation state machine:
-//! - Automatically promotes `Http` / `Tier15Ssr` / `NativeChrome` over `Obscura`
-//!   once a native backend achieves `>=` Obscura's effective yield with lower
-//!   latency across sufficient observations.
-//! - Automatically demotes and falls back safely to the next tier or `Obscura`
-//!   immediately upon consecutive bot-wall, soft-404, or thin-content regressions.
-//! - Uses time-decayed re-probing with bounded exponential backoff so recovered
-//!   domains automatically graduate back out of `Obscura`.
+//! A deterministic UCB1 score picks the backend of a domain that is still being
+//! explored. A domain graduates to one backend once that backend has succeeded
+//! often enough, and returns to exploration after consecutive bot-wall,
+//! soft-404, or thin-content regressions.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-use serde_json::{json, Map, Value};
-
-/// Execution backend arms evaluated per domain.
+/// Execution backend arms evaluated per domain, lightest first.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum FetchBackend {
@@ -29,72 +23,25 @@ pub enum FetchBackend {
     Tier15Ssr = 1,
     /// Native Chrome / Chromium via direct CDP.
     NativeChrome = 2,
-    /// Obscura stealth browser fallback.
-    Obscura = 3,
 }
 
 impl FetchBackend {
-    pub const COUNT: usize = 4;
-    pub const ALL: [FetchBackend; Self::COUNT] = [
-        Self::Http,
-        Self::Tier15Ssr,
-        Self::NativeChrome,
-        Self::Obscura,
-    ];
-    pub const NATIVE_TIERS: [FetchBackend; 3] = [Self::Http, Self::Tier15Ssr, Self::NativeChrome];
+    pub const COUNT: usize = 3;
+    pub const ALL: [FetchBackend; Self::COUNT] = [Self::Http, Self::Tier15Ssr, Self::NativeChrome];
 
     #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
 
-    #[inline]
-    pub const fn is_native(self) -> bool {
-        !matches!(self, Self::Obscura)
-    }
-
-    #[allow(dead_code)]
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Http => "http",
-            Self::Tier15Ssr => "tier15_ssr",
-            Self::NativeChrome => "native_chrome",
-            Self::Obscura => "obscura",
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn from_label(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "http" => Some(Self::Http),
-            "tier15_ssr" | "ssr" | "ssr_hydration" => Some(Self::Tier15Ssr),
-            "native_chrome" | "chrome" => Some(Self::NativeChrome),
-            "obscura" => Some(Self::Obscura),
-            _ => None,
-        }
-    }
-
     /// Relative resource/operational cost weight used as a gentle tie-breaker
-    /// favoring lighter native tiers over heavier browsers.
+    /// favoring lighter tiers over the browser.
     #[inline]
     pub const fn base_cost_weight(self) -> f64 {
         match self {
             Self::Http => 0.0,
             Self::Tier15Ssr => 0.05,
             Self::NativeChrome => 0.25,
-            Self::Obscura => 0.60,
-        }
-    }
-
-    /// Next escalation tier in the ladder when this backend regresses.
-    #[inline]
-    pub const fn next_fallback(self) -> Option<Self> {
-        match self {
-            Self::Http => Some(Self::Tier15Ssr),
-            Self::Tier15Ssr => Some(Self::NativeChrome),
-            Self::NativeChrome => Some(Self::Obscura),
-            Self::Obscura => None,
         }
     }
 }
@@ -122,7 +69,7 @@ impl OutcomeKind {
     }
 
     /// Whether this failure represents a bot-wall, soft-404, or thin-content
-    /// regression that should trigger immediate tier demotion / Obscura fallback.
+    /// regression that ends a graduation.
     #[inline]
     pub const fn is_content_regression(self) -> bool {
         matches!(self, Self::ThinContent | Self::BotWallOrSoft404)
@@ -251,172 +198,19 @@ impl BackendArmStats {
         let decay = (-(age as f64) / (hl as f64)).exp2();
         base * decay
     }
-
-    #[allow(dead_code)]
-    fn to_json(self) -> Value {
-        json!({
-            "observations": self.observations,
-            "effective_successes": self.effective_successes,
-            "bot_wall_hits": self.bot_wall_hits,
-            "thin_content_hits": self.thin_content_hits,
-            "transport_errors": self.transport_errors,
-            "consecutive_failures": self.consecutive_failures,
-            "consecutive_successes": self.consecutive_successes,
-            "ewma_yield": (self.ewma_yield * 10_000.0).round() / 10_000.0,
-            "ewma_latency_ms": (self.ewma_latency_ms * 100.0).round() / 100.0,
-            "last_updated_secs": self.last_updated_secs,
-            "last_failure_secs": self.last_failure_secs,
-            "last_success_secs": self.last_success_secs,
-        })
-    }
-
-    #[allow(dead_code)]
-    fn from_json(val: &Value) -> Option<Self> {
-        let obj = val.as_object()?;
-        Some(Self {
-            observations: obj.get("observations").and_then(Value::as_u64).unwrap_or(0),
-            effective_successes: obj
-                .get("effective_successes")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            bot_wall_hits: obj
-                .get("bot_wall_hits")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            thin_content_hits: obj
-                .get("thin_content_hits")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            transport_errors: obj
-                .get("transport_errors")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            consecutive_failures: obj
-                .get("consecutive_failures")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as u32,
-            consecutive_successes: obj
-                .get("consecutive_successes")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as u32,
-            ewma_yield: obj.get("ewma_yield").and_then(Value::as_f64).unwrap_or(0.0),
-            ewma_latency_ms: obj
-                .get("ewma_latency_ms")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
-            last_updated_secs: obj
-                .get("last_updated_secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            last_failure_secs: obj
-                .get("last_failure_secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            last_success_secs: obj
-                .get("last_success_secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-        })
-    }
 }
 
-/// Lifecycle stage of a domain in the Obscura Graduation Engine.
+/// Whether a domain has settled on one backend.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum GraduationStage {
     /// Cold start or exploratory bandit stage.
     #[default]
     Exploring,
-    /// Domain has graduated to a native tier (`Http`, `Tier15Ssr`, or `NativeChrome`)
-    /// with `>=` Obscura effective yield and lower latency.
-    GraduatedNative(FetchBackend),
-    /// Domain demoted to `Obscura` after consecutive bot-wall / soft-404 / thin-content
-    /// regressions on native tiers; re-probing unlocks after time-decayed cooldown.
-    ObscuraFallback {
-        demoted_at_secs: u64,
-        demotion_count: u32,
-    },
-    /// Cooldown elapsed: actively re-probing a native backend so recovered domains
-    /// can graduate back out of `Obscura`.
-    ReprobingNative {
-        candidate: FetchBackend,
-        demotion_count: u32,
-    },
+    /// The backend keeps returning usable pages for this domain.
+    Graduated(FetchBackend),
 }
 
-impl GraduationStage {
-    #[allow(dead_code)]
-    fn to_json(self) -> Value {
-        match self {
-            Self::Exploring => json!({"kind": "exploring"}),
-            Self::GraduatedNative(b) => json!({
-                "kind": "graduated_native",
-                "backend": b.as_str(),
-            }),
-            Self::ObscuraFallback {
-                demoted_at_secs,
-                demotion_count,
-            } => json!({
-                "kind": "obscura_fallback",
-                "demoted_at_secs": demoted_at_secs,
-                "demotion_count": demotion_count,
-            }),
-            Self::ReprobingNative {
-                candidate,
-                demotion_count,
-            } => json!({
-                "kind": "reprobing_native",
-                "candidate": candidate.as_str(),
-                "demotion_count": demotion_count,
-            }),
-        }
-    }
-
-    #[allow(dead_code)]
-    fn from_json(val: &Value) -> Self {
-        let Some(obj) = val.as_object() else {
-            return Self::Exploring;
-        };
-        match obj.get("kind").and_then(Value::as_str) {
-            Some("graduated_native") => obj
-                .get("backend")
-                .and_then(Value::as_str)
-                .and_then(FetchBackend::from_label)
-                .filter(|b| b.is_native())
-                .map_or(Self::Exploring, Self::GraduatedNative),
-            Some("obscura_fallback") => Self::ObscuraFallback {
-                demoted_at_secs: obj
-                    .get("demoted_at_secs")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
-                demotion_count: obj
-                    .get("demotion_count")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1)
-                    .max(1) as u32,
-            },
-            Some("reprobing_native") => {
-                let candidate = obj
-                    .get("candidate")
-                    .and_then(Value::as_str)
-                    .and_then(FetchBackend::from_label)
-                    .filter(|b| b.is_native())
-                    .unwrap_or(FetchBackend::Http);
-                let demotion_count = obj
-                    .get("demotion_count")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(1)
-                    .max(1) as u32;
-                Self::ReprobingNative {
-                    candidate,
-                    demotion_count,
-                }
-            }
-            _ => Self::Exploring,
-        }
-    }
-}
-
-/// Deterministic configuration parameters for the UCB bandit and graduation engine.
+/// Deterministic configuration parameters for the UCB bandit and graduation.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct GraduationConfig {
     /// EWMA smoothing factor for yield and latency (`0.25` default).
@@ -427,27 +221,17 @@ pub struct GraduationConfig {
     pub latency_penalty_scale_ms: f64,
     /// Weight of normalized latency penalty (`0.15` default).
     pub latency_penalty_weight: f64,
-    /// Minimum native observations required before graduating over Obscura (`4` default).
+    /// Minimum observations required before a backend graduates (`4` default).
     pub min_graduation_observations: u64,
-    /// Fast graduation threshold for `NativeChrome` on domains where `Http` has
-    /// already regressed and `Obscura` has no baseline (`2` default).
+    /// [`Self::min_graduation_observations`] for `NativeChrome` on domains where
+    /// `Http` has already regressed (`2` default).
     pub min_native_browser_graduation_observations: u64,
-    /// Minimum native effective yield when Obscura has no baseline yet (`0.80` default).
+    /// Minimum effective yield of a graduating backend (`0.80` default).
     pub graduation_yield_floor: f64,
-    /// Consecutive bot-wall/soft-404/thin-content regressions triggering immediate demotion (`2` default).
+    /// Consecutive bot-wall/soft-404/thin-content regressions that end a graduation (`2` default).
     pub demotion_consecutive_failures: u32,
-    /// Consecutive successes during re-probing required to graduate back out of Obscura (`2` default).
-    pub recovery_success_streak: u32,
-    /// Base cooldown in seconds before time-decayed native re-probing (`300` default = 5 min).
-    pub base_reprobe_cooldown_secs: u64,
-    /// Maximum capped cooldown in seconds under exponential backoff (`3600` default = 1 hour).
-    pub max_reprobe_cooldown_secs: u64,
     /// Half-life in seconds for decaying consecutive failure penalties (`600` default = 10 min).
     pub failure_decay_half_life_secs: u64,
-    /// Explicit opt-in gate for automatic `ObscuraFallback` demotion and
-    /// fallback selection (`false` by default in Phase A Obscura deprecation;
-    /// enabled via `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK=1`).
-    pub allow_obscura_fallback: bool,
 }
 
 impl Default for GraduationConfig {
@@ -461,68 +245,24 @@ impl Default for GraduationConfig {
             min_native_browser_graduation_observations: 2,
             graduation_yield_floor: 0.80,
             demotion_consecutive_failures: 2,
-            recovery_success_streak: 2,
-            base_reprobe_cooldown_secs: 300,
-            max_reprobe_cooldown_secs: 3_600,
             failure_decay_half_life_secs: 600,
-            allow_obscura_fallback: false,
         }
     }
 }
 
-impl GraduationConfig {
-    /// Return a copy of this configuration with automatic Obscura fallback
-    /// explicitly enabled or disabled.
-    #[allow(dead_code)]
-    #[inline]
-    pub const fn with_obscura_fallback(mut self, allow: bool) -> Self {
-        self.allow_obscura_fallback = allow;
-        self
-    }
-
-    /// Compute the time-decayed re-probe cooldown for a given demotion count.
-    #[inline]
-    pub fn reprobe_cooldown_secs(&self, demotion_count: u32) -> u64 {
-        let shift = demotion_count.saturating_sub(1).min(4);
-        self.base_reprobe_cooldown_secs
-            .saturating_mul(1u64 << shift)
-            .min(self.max_reprobe_cooldown_secs)
-    }
-}
-
-/// Result of evaluating a domain's Obscura graduation status.
+/// Result of evaluating a domain's graduation status.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct GraduationDecision {
     pub stage: GraduationStage,
     pub recommended_backend: FetchBackend,
-    pub promoted_over_obscura: bool,
-    pub demoted_to_obscura: bool,
-    pub reprobe_due: bool,
-    pub effective_yield: f64,
-    pub ewma_latency_ms: f64,
-    pub obscura_yield: Option<f64>,
-    pub obscura_latency_ms: Option<f64>,
-    pub reason: &'static str,
 }
 
-/// Complete deterministic backend selection plan returned by [`choose_optimal_backend`].
+/// Backend choice returned by [`choose_optimal_backend`].
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct BackendSelection {
     pub primary: FetchBackend,
-    pub fallback_chain: [Option<FetchBackend>; 3],
     pub ucb_scores: [f64; FetchBackend::COUNT],
     pub graduation: GraduationDecision,
-    pub is_reprobe: bool,
-    pub reason: &'static str,
-}
-
-impl BackendSelection {
-    /// Iterate over fallback backends in escalation order.
-    #[allow(dead_code)]
-    #[inline]
-    pub fn fallbacks(&self) -> impl Iterator<Item = FetchBackend> + '_ {
-        self.fallback_chain.iter().copied().flatten()
-    }
 }
 
 /// Per-domain state stored inside [`DomainLedger`].
@@ -531,18 +271,10 @@ pub struct DomainBanditState {
     pub arms: [BackendArmStats; FetchBackend::COUNT],
     pub stage: GraduationStage,
     pub total_observations: u64,
-    pub last_reprobe_secs: u64,
-    pub last_selected: Option<FetchBackend>,
 }
 
 impl DomainBanditState {
-    #[allow(dead_code)]
-    #[inline]
-    pub fn arm(&self, backend: FetchBackend) -> &BackendArmStats {
-        &self.arms[backend.index()]
-    }
-
-    /// Record an observation and advance the graduation / demotion state machine.
+    /// Record an observation and advance the graduation state.
     pub fn record_observation(
         &mut self,
         obs: BackendObservation,
@@ -550,629 +282,122 @@ impl DomainBanditState {
     ) -> GraduationDecision {
         self.arms[obs.backend.index()].record(obs, cfg.ewma_alpha);
         self.total_observations = self.total_observations.saturating_add(1);
-        self.last_selected = Some(obs.backend);
 
-        // 1. Immediate regression check on native tiers.
-        let arm = self.arms[obs.backend.index()];
-        if obs.backend.is_native()
-            && obs.outcome.is_content_regression()
-            && arm.consecutive_failures >= cfg.demotion_consecutive_failures
-        {
-            let should_demote_to_obscura = match self.stage {
-                GraduationStage::GraduatedNative(b) if b == obs.backend => true,
-                GraduationStage::ReprobingNative { .. } => true,
-                _ => {
-                    // Check if all native tiers have either regressed or this was NativeChrome.
-                    obs.backend == FetchBackend::NativeChrome
-                        || FetchBackend::NATIVE_TIERS.iter().all(|&b| {
-                            let s = self.arms[b.index()];
-                            s.observations > 0
-                                && s.consecutive_failures >= cfg.demotion_consecutive_failures
-                        })
-                }
-            };
-
-            if should_demote_to_obscura {
-                let obscura = self.arms[FetchBackend::Obscura.index()];
-                if cfg.allow_obscura_fallback {
-                    let prev_count = match self.stage {
-                        GraduationStage::ObscuraFallback { demotion_count, .. }
-                        | GraduationStage::ReprobingNative { demotion_count, .. } => demotion_count,
-                        _ => 0,
-                    };
-                    self.stage = GraduationStage::ObscuraFallback {
-                        demoted_at_secs: obs.timestamp_secs,
-                        demotion_count: prev_count.saturating_add(1),
-                    };
-                    return GraduationDecision {
-                        stage: self.stage,
-                        recommended_backend: FetchBackend::Obscura,
-                        promoted_over_obscura: false,
-                        demoted_to_obscura: true,
-                        reprobe_due: false,
-                        effective_yield: arm.blended_yield(),
-                        ewma_latency_ms: arm.ewma_latency_ms,
-                        obscura_yield: (obscura.observations > 0).then(|| obscura.blended_yield()),
-                        obscura_latency_ms: (obscura.observations > 0)
-                            .then_some(obscura.ewma_latency_ms),
-                        reason: "demoted_on_consecutive_regression",
-                    };
-                }
-                self.stage = GraduationStage::Exploring;
-                return GraduationDecision {
-                    stage: self.stage,
-                    recommended_backend: FetchBackend::NativeChrome,
-                    promoted_over_obscura: false,
-                    demoted_to_obscura: false,
-                    reprobe_due: false,
-                    effective_yield: arm.blended_yield(),
-                    ewma_latency_ms: arm.ewma_latency_ms,
-                    obscura_yield: (obscura.observations > 0).then(|| obscura.blended_yield()),
-                    obscura_latency_ms: (obscura.observations > 0)
-                        .then_some(obscura.ewma_latency_ms),
-                    reason: "native_regression_obscura_fallback_disabled",
-                };
+        let regressed = |b: FetchBackend| {
+            self.arms[b.index()].consecutive_failures >= cfg.demotion_consecutive_failures
+        };
+        let ends_graduation = obs.outcome.is_content_regression()
+            && regressed(obs.backend)
+            && (self.stage == GraduationStage::Graduated(obs.backend)
+                || obs.backend == FetchBackend::NativeChrome
+                || FetchBackend::ALL.into_iter().all(regressed));
+        let decision = if ends_graduation {
+            GraduationDecision {
+                stage: GraduationStage::Exploring,
+                recommended_backend: FetchBackend::NativeChrome,
             }
-        }
-
-        // 2. Handle re-probe success or single-attempt re-probe regression.
-        if let GraduationStage::ReprobingNative {
-            candidate,
-            demotion_count,
-        } = self.stage
-        {
-            if obs.backend == candidate {
-                self.last_reprobe_secs = self.last_reprobe_secs.max(obs.timestamp_secs);
-                if obs.outcome.is_effective_success() {
-                    let obscura = self.arms[FetchBackend::Obscura.index()];
-                    let faster_or_no_obscura =
-                        obscura.observations == 0 || arm.ewma_latency_ms < obscura.ewma_latency_ms;
-                    if arm.consecutive_successes >= cfg.recovery_success_streak
-                        && faster_or_no_obscura
-                    {
-                        self.stage = GraduationStage::GraduatedNative(candidate);
-                        return GraduationDecision {
-                            stage: self.stage,
-                            recommended_backend: candidate,
-                            promoted_over_obscura: true,
-                            demoted_to_obscura: false,
-                            reprobe_due: false,
-                            effective_yield: arm.blended_yield(),
-                            ewma_latency_ms: arm.ewma_latency_ms,
-                            obscura_yield: (obscura.observations > 0)
-                                .then(|| obscura.blended_yield()),
-                            obscura_latency_ms: (obscura.observations > 0)
-                                .then_some(obscura.ewma_latency_ms),
-                            reason: "recovered_and_graduated_native",
-                        };
-                    }
-                    return GraduationDecision {
-                        stage: self.stage,
-                        recommended_backend: candidate,
-                        promoted_over_obscura: false,
-                        demoted_to_obscura: false,
-                        reprobe_due: true,
-                        effective_yield: arm.blended_yield(),
-                        ewma_latency_ms: arm.ewma_latency_ms,
-                        obscura_yield: (obscura.observations > 0).then(|| obscura.blended_yield()),
-                        obscura_latency_ms: (obscura.observations > 0)
-                            .then_some(obscura.ewma_latency_ms),
-                        reason: "reprobe_success_confirming",
-                    };
-                } else if obs.outcome.is_content_regression() {
-                    let obscura = self.arms[FetchBackend::Obscura.index()];
-                    if cfg.allow_obscura_fallback {
-                        // Single content regression during re-probe immediately returns to Obscura
-                        // with increased backoff.
-                        self.stage = GraduationStage::ObscuraFallback {
-                            demoted_at_secs: obs.timestamp_secs,
-                            demotion_count: demotion_count.saturating_add(1),
-                        };
-                        return GraduationDecision {
-                            stage: self.stage,
-                            recommended_backend: FetchBackend::Obscura,
-                            promoted_over_obscura: false,
-                            demoted_to_obscura: true,
-                            reprobe_due: false,
-                            effective_yield: arm.blended_yield(),
-                            ewma_latency_ms: arm.ewma_latency_ms,
-                            obscura_yield: (obscura.observations > 0)
-                                .then(|| obscura.blended_yield()),
-                            obscura_latency_ms: (obscura.observations > 0)
-                                .then_some(obscura.ewma_latency_ms),
-                            reason: "reprobe_regressed_back_to_obscura",
-                        };
-                    }
-                    self.stage = GraduationStage::Exploring;
-                    return GraduationDecision {
-                        stage: self.stage,
-                        recommended_backend: FetchBackend::NativeChrome,
-                        promoted_over_obscura: false,
-                        demoted_to_obscura: false,
-                        reprobe_due: false,
-                        effective_yield: arm.blended_yield(),
-                        ewma_latency_ms: arm.ewma_latency_ms,
-                        obscura_yield: (obscura.observations > 0).then(|| obscura.blended_yield()),
-                        obscura_latency_ms: (obscura.observations > 0)
-                            .then_some(obscura.ewma_latency_ms),
-                        reason: "reprobe_regressed_obscura_fallback_disabled",
-                    };
-                }
-            }
-        }
-
-        // 3. Re-evaluate graduation state after normal observation.
-        let decision = evaluate_obscura_graduation(self, obs.timestamp_secs, cfg);
+        } else {
+            evaluate_graduation(self, cfg)
+        };
         self.stage = decision.stage;
         decision
     }
-
-    #[allow(dead_code)]
-    fn to_json(self) -> Value {
-        let mut arms_obj = Map::new();
-        for b in FetchBackend::ALL {
-            let arm = self.arms[b.index()];
-            if arm.observations > 0 {
-                arms_obj.insert(b.as_str().to_owned(), arm.to_json());
-            }
-        }
-        json!({
-            "stage": self.stage.to_json(),
-            "total_observations": self.total_observations,
-            "last_reprobe_secs": self.last_reprobe_secs,
-            "last_selected": self.last_selected.map(FetchBackend::as_str),
-            "arms": Value::Object(arms_obj),
-        })
-    }
-
-    #[allow(dead_code)]
-    fn from_json(val: &Value) -> Option<Self> {
-        let obj = val.as_object()?;
-        let mut state = Self {
-            arms: [BackendArmStats::default(); FetchBackend::COUNT],
-            stage: obj
-                .get("stage")
-                .map(GraduationStage::from_json)
-                .unwrap_or(GraduationStage::Exploring),
-            total_observations: obj
-                .get("total_observations")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            last_reprobe_secs: obj
-                .get("last_reprobe_secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-            last_selected: obj
-                .get("last_selected")
-                .and_then(Value::as_str)
-                .and_then(FetchBackend::from_label),
-        };
-        if let Some(arms_obj) = obj.get("arms").and_then(Value::as_object) {
-            for (k, v) in arms_obj {
-                if let Some(backend) = FetchBackend::from_label(k) {
-                    if let Some(arm) = BackendArmStats::from_json(v) {
-                        state.arms[backend.index()] = arm;
-                    }
-                }
-            }
-        }
-        Some(state)
-    }
 }
 
-/// Select the best native candidate for time-decayed re-probing when emerging from Obscura.
-fn best_reprobe_native_candidate(
+/// Evaluate whether a domain should graduate to one backend.
+pub fn evaluate_graduation(
     state: &DomainBanditState,
-    now_secs: u64,
-    cfg: &GraduationConfig,
-) -> FetchBackend {
-    let mut best = FetchBackend::Http;
-    let mut best_score = f64::NEG_INFINITY;
-    for b in FetchBackend::NATIVE_TIERS {
-        let arm = state.arms[b.index()];
-        let score = if arm.observations == 0 {
-            // Untried native tiers get priority to discover cheaper paths.
-            1.0 - b.base_cost_weight() * 0.25
-        } else {
-            let penalty = arm.decayed_failure_penalty(now_secs, cfg.failure_decay_half_life_secs);
-            let lat_pen = cfg.latency_penalty_weight
-                * (arm.ewma_latency_ms / cfg.latency_penalty_scale_ms).min(2.0);
-            arm.blended_yield() - penalty - lat_pen - b.base_cost_weight() * 0.10
-        };
-        if score > best_score {
-            best_score = score;
-            best = b;
-        }
-    }
-    best
-}
-
-/// Evaluate whether a domain should graduate from `Obscura` to a native tier,
-/// stay in `Obscura` cooldown, or begin time-decayed native re-probing.
-pub fn evaluate_obscura_graduation(
-    state: &DomainBanditState,
-    now_secs: u64,
     cfg: &GraduationConfig,
 ) -> GraduationDecision {
-    let obscura = state.arms[FetchBackend::Obscura.index()];
-    let obscura_yield = (obscura.observations > 0).then(|| obscura.blended_yield());
-    let obscura_latency_ms = (obscura.observations > 0).then_some(obscura.ewma_latency_ms);
-
-    // 1. Check active Obscura fallback cooldown / time-decayed re-probe window
-    //    (only honored when automatic Obscura fallback is explicitly opted in).
-    if cfg.allow_obscura_fallback {
-        if let GraduationStage::ObscuraFallback {
-            demoted_at_secs,
-            demotion_count,
-        } = state.stage
-        {
-            let cooldown = cfg.reprobe_cooldown_secs(demotion_count);
-            let anchor = demoted_at_secs.max(state.last_reprobe_secs);
-            let elapsed = now_secs.saturating_sub(anchor);
-            if elapsed >= cooldown {
-                let candidate = best_reprobe_native_candidate(state, now_secs, cfg);
-                let cand_arm = state.arms[candidate.index()];
-                return GraduationDecision {
-                    stage: GraduationStage::ReprobingNative {
-                        candidate,
-                        demotion_count,
-                    },
-                    recommended_backend: candidate,
-                    promoted_over_obscura: false,
-                    demoted_to_obscura: false,
-                    reprobe_due: true,
-                    effective_yield: cand_arm.blended_yield(),
-                    ewma_latency_ms: cand_arm.ewma_latency_ms,
-                    obscura_yield,
-                    obscura_latency_ms,
-                    reason: "time_decayed_reprobe_window_open",
-                };
-            }
-            return GraduationDecision {
-                stage: state.stage,
-                recommended_backend: FetchBackend::Obscura,
-                promoted_over_obscura: false,
-                demoted_to_obscura: true,
-                reprobe_due: false,
-                effective_yield: obscura_yield.unwrap_or(0.0),
-                ewma_latency_ms: obscura_latency_ms.unwrap_or(0.0),
-                obscura_yield,
-                obscura_latency_ms,
-                reason: "obscura_cooldown_active",
-            };
-        }
-    }
-
-    // 2. If currently re-probing and not yet confirmed, keep probing candidate.
-    if let GraduationStage::ReprobingNative { candidate, .. } = state.stage {
-        let cand_arm = state.arms[candidate.index()];
-        return GraduationDecision {
-            stage: state.stage,
-            recommended_backend: candidate,
-            promoted_over_obscura: false,
-            demoted_to_obscura: false,
-            reprobe_due: true,
-            effective_yield: cand_arm.blended_yield(),
-            ewma_latency_ms: cand_arm.ewma_latency_ms,
-            obscura_yield,
-            obscura_latency_ms,
-            reason: "reprobing_native_candidate",
-        };
-    }
-
-    // 3. Evaluate native graduation over Obscura:
-    //    Promote Http / Tier15Ssr / NativeChrome once it has >= min observations,
-    //    zero current consecutive failures, effective_yield >= Obscura's effective_yield
-    //    (or >= graduation_yield_floor when Obscura has no baseline), and strictly lower
-    //    EWMA latency than Obscura (when Obscura has latency observations).
-    //    For NativeChrome on WAF/SPA domains where Http already failed and Obscura has
-    //    no baseline, use the faster `min_native_browser_graduation_observations` (2).
+    // 1. A backend graduates with enough observations, no current failure and a
+    //    yield above the floor. Chrome needs fewer on domains where Http failed.
     let http_regressed = state.arms[FetchBackend::Http.index()].consecutive_failures > 0;
     let mut best_grad: Option<(FetchBackend, f64, f64)> = None;
-    for b in FetchBackend::NATIVE_TIERS {
+    for b in FetchBackend::ALL {
         let arm = state.arms[b.index()];
-        let required_obs =
-            if b == FetchBackend::NativeChrome && obscura.observations == 0 && http_regressed {
-                cfg.min_native_browser_graduation_observations
-                    .min(cfg.min_graduation_observations)
-                    .max(1)
-            } else {
-                cfg.min_graduation_observations
-            };
-        if arm.observations < required_obs || arm.consecutive_failures > 0 {
-            continue;
-        }
-        let native_yield = arm.blended_yield();
-        let qualifies = match (obscura_yield, obscura_latency_ms) {
-            (Some(obs_y), Some(obs_lat)) => {
-                native_yield >= obs_y && (obs_lat <= 0.0 || arm.ewma_latency_ms < obs_lat)
-            }
-            _ => native_yield >= cfg.graduation_yield_floor,
+        let required_obs = if b == FetchBackend::NativeChrome && http_regressed {
+            cfg.min_native_browser_graduation_observations
+                .min(cfg.min_graduation_observations)
+                .max(1)
+        } else {
+            cfg.min_graduation_observations
         };
-        if !qualifies {
+        let arm_yield = arm.blended_yield();
+        if arm.observations < required_obs
+            || arm.consecutive_failures > 0
+            || arm_yield < cfg.graduation_yield_floor
+        {
             continue;
         }
+        // Prefer higher yield, then lower latency, then the lighter tier.
         let replace = match best_grad {
             None => true,
-            Some((prev_b, prev_y, prev_lat)) => {
-                // Prefer higher yield, then lower latency, then lighter tier.
-                if (native_yield - prev_y).abs() > 1e-6 {
-                    native_yield > prev_y
-                } else if (arm.ewma_latency_ms - prev_lat).abs() > 1.0 {
-                    arm.ewma_latency_ms < prev_lat
-                } else {
-                    b.index() < prev_b.index()
-                }
-            }
+            Some((_, prev_y, _)) if (arm_yield - prev_y).abs() > 1e-6 => arm_yield > prev_y,
+            Some((_, _, prev_lat)) => arm.ewma_latency_ms < prev_lat - 1.0,
         };
         if replace {
-            best_grad = Some((b, native_yield, arm.ewma_latency_ms));
+            best_grad = Some((b, arm_yield, arm.ewma_latency_ms));
         }
     }
-
-    if let Some((winner, y, lat)) = best_grad {
+    if let Some((winner, _, _)) = best_grad {
         return GraduationDecision {
-            stage: GraduationStage::GraduatedNative(winner),
+            stage: GraduationStage::Graduated(winner),
             recommended_backend: winner,
-            promoted_over_obscura: true,
-            demoted_to_obscura: false,
-            reprobe_due: false,
-            effective_yield: y,
-            ewma_latency_ms: lat,
-            obscura_yield,
-            obscura_latency_ms,
-            reason: if obscura.observations > 0 {
-                "native_graduated_over_obscura"
-            } else {
-                "native_graduated_direct"
-            },
         };
     }
 
-    // 3b. Preserve an active GraduatedNative stage across a single transient failure
-    //     so that a second consecutive regression cleanly triggers immediate demotion,
-    //     while marking `promoted_over_obscura: false` during probation.
-    if let GraduationStage::GraduatedNative(native) = state.stage {
-        let arm = state.arms[native.index()];
-        if arm.consecutive_failures < cfg.demotion_consecutive_failures {
+    let failing = |b: FetchBackend| {
+        state.arms[b.index()].consecutive_failures >= cfg.demotion_consecutive_failures
+    };
+    // 2. A single transient failure does not end a graduation.
+    if let GraduationStage::Graduated(backend) = state.stage {
+        if !failing(backend) {
             return GraduationDecision {
                 stage: state.stage,
-                recommended_backend: native,
-                promoted_over_obscura: false,
-                demoted_to_obscura: false,
-                reprobe_due: false,
-                effective_yield: arm.blended_yield(),
-                ewma_latency_ms: arm.ewma_latency_ms,
-                obscura_yield,
-                obscura_latency_ms,
-                reason: "graduated_native_grace_retry",
+                recommended_backend: backend,
             };
         }
     }
 
-    // 4. Default exploring state: recommend the lightest non-failing native tier, or Obscura.
-    for b in FetchBackend::NATIVE_TIERS {
-        let arm = state.arms[b.index()];
-        if arm.consecutive_failures < cfg.demotion_consecutive_failures {
-            return GraduationDecision {
-                stage: GraduationStage::Exploring,
-                recommended_backend: b,
-                promoted_over_obscura: false,
-                demoted_to_obscura: false,
-                reprobe_due: false,
-                effective_yield: arm.blended_yield(),
-                ewma_latency_ms: arm.ewma_latency_ms,
-                obscura_yield,
-                obscura_latency_ms,
-                reason: "exploring_native_ladder",
-            };
-        }
-    }
-
-    if cfg.allow_obscura_fallback {
-        GraduationDecision {
-            stage: GraduationStage::Exploring,
-            recommended_backend: FetchBackend::Obscura,
-            promoted_over_obscura: false,
-            demoted_to_obscura: false,
-            reprobe_due: false,
-            effective_yield: obscura_yield.unwrap_or(0.0),
-            ewma_latency_ms: obscura_latency_ms.unwrap_or(0.0),
-            obscura_yield,
-            obscura_latency_ms,
-            reason: "native_tiers_failing_obscura_ready",
-        }
-    } else {
-        let chrome = state.arms[FetchBackend::NativeChrome.index()];
-        GraduationDecision {
-            stage: GraduationStage::Exploring,
-            recommended_backend: FetchBackend::NativeChrome,
-            promoted_over_obscura: false,
-            demoted_to_obscura: false,
-            reprobe_due: false,
-            effective_yield: chrome.blended_yield(),
-            ewma_latency_ms: chrome.ewma_latency_ms,
-            obscura_yield,
-            obscura_latency_ms,
-            reason: "native_tiers_failing_chrome_default",
-        }
-    }
-}
-
-/// Deterministic optimistic cold-start UCB prior scores (zero transcendental math).
-#[inline]
-fn cold_start_ucb_scores(cfg: &GraduationConfig) -> [f64; FetchBackend::COUNT] {
-    let base = 1.0 + cfg.ucb_exploration_c;
-    [
-        base - FetchBackend::Http.base_cost_weight() * 0.35,
-        base - FetchBackend::Tier15Ssr.base_cost_weight() * 0.35,
-        base - FetchBackend::NativeChrome.base_cost_weight() * 0.35,
-        base - FetchBackend::Obscura.base_cost_weight() * 0.35,
-    ]
-}
-
-/// Zero-allocation cold-start graduation decision for unseen domains.
-#[inline]
-const fn cold_start_graduation_decision() -> GraduationDecision {
+    // 3. Exploring: the lightest tier that is not failing, or Chrome.
     GraduationDecision {
         stage: GraduationStage::Exploring,
-        recommended_backend: FetchBackend::Http,
-        promoted_over_obscura: false,
-        demoted_to_obscura: false,
-        reprobe_due: false,
-        effective_yield: 0.0,
-        ewma_latency_ms: 0.0,
-        obscura_yield: None,
-        obscura_latency_ms: None,
-        reason: "exploring_native_ladder",
+        recommended_backend: FetchBackend::ALL
+            .into_iter()
+            .find(|&b| !failing(b))
+            .unwrap_or(FetchBackend::NativeChrome),
     }
 }
 
-/// Filter candidate backends according to `cfg.allow_obscura_fallback` with
-/// zero heap allocations.
-///
-/// When `cfg.allow_obscura_fallback` is `false`, `FetchBackend::Obscura` is
-/// excluded from automatic selection/fallback unless the caller explicitly
-/// pinned Obscura as the sole candidate (e.g. `--obscura-path`).
-#[inline]
-fn effective_candidates(
-    available: &[FetchBackend],
-    cfg: &GraduationConfig,
-) -> ([FetchBackend; FetchBackend::COUNT], usize) {
-    let mut buf = [FetchBackend::Http; FetchBackend::COUNT];
-    let mut len = 0usize;
-    let source = if available.is_empty() {
-        if cfg.allow_obscura_fallback {
-            &FetchBackend::ALL[..]
-        } else {
-            &FetchBackend::NATIVE_TIERS[..]
-        }
-    } else {
-        available
-    };
-    let has_native = source.iter().any(|b| b.is_native());
-    for &b in source {
-        if !cfg.allow_obscura_fallback && b == FetchBackend::Obscura && has_native {
-            continue;
-        }
-        if len < FetchBackend::COUNT && !buf[..len].contains(&b) {
-            buf[len] = b;
-            len += 1;
-        }
-    }
-    if len == 0 {
-        buf[0] = FetchBackend::NativeChrome;
-        len = 1;
-    }
-    (buf, len)
-}
-
-/// Zero-allocation cold-start backend selection for unseen domains.
-#[inline]
-fn cold_start_backend_selection(
-    available: &[FetchBackend],
-    cfg: &GraduationConfig,
-) -> BackendSelection {
-    let (cand_buf, cand_len) = effective_candidates(available, cfg);
-    let candidates = &cand_buf[..cand_len];
-    let ucb_scores = cold_start_ucb_scores(cfg);
-    // Cold-start priors are strictly ordered Http > Tier15Ssr > NativeChrome > Obscura,
-    // so the candidate with the smallest `index()` is always the UCB winner.
-    let mut primary = candidates[0];
-    for &b in &candidates[1..] {
-        if b.index() < primary.index() {
-            primary = b;
-        }
-    }
-    BackendSelection {
-        primary,
-        fallback_chain: build_fallback_chain(primary, candidates, false),
-        ucb_scores,
-        graduation: cold_start_graduation_decision(),
-        is_reprobe: false,
-        reason: "ucb_optimal_selected",
-    }
-}
-
-/// Compute deterministic UCB1 + latency/cost/failure-decayed scores for all 4 backends.
+/// Compute deterministic UCB1 + latency/cost/failure-decayed scores for all backends.
 #[inline]
 pub fn compute_ucb_scores(
     state: &DomainBanditState,
     now_secs: u64,
     cfg: &GraduationConfig,
 ) -> [f64; FetchBackend::COUNT] {
-    if state.total_observations == 0 {
-        return cold_start_ucb_scores(cfg);
-    }
-    let mut scores = [0.0f64; FetchBackend::COUNT];
-    let log_total = (state.total_observations as f64).ln() + 1.0;
+    let log_total = (state.total_observations.max(1) as f64).ln() + 1.0;
     let cold_base = 1.0 + cfg.ucb_exploration_c;
     let inv_lat_scale = 1.0 / cfg.latency_penalty_scale_ms.max(1.0);
 
-    for b in FetchBackend::ALL {
-        let idx = b.index();
-        let arm = state.arms[idx];
+    FetchBackend::ALL.map(|b| {
+        let arm = state.arms[b.index()];
         if arm.observations == 0 {
-            // Deterministic optimistic cold-start prior ordered Http > Tier15Ssr > NativeChrome > Obscura.
-            scores[idx] = cold_base - b.base_cost_weight() * 0.35;
-        } else {
-            let exploit = arm.blended_yield();
-            let explore = cfg.ucb_exploration_c * (log_total / arm.observations as f64).sqrt();
-            let latency_pen =
-                cfg.latency_penalty_weight * (arm.ewma_latency_ms * inv_lat_scale).min(2.0);
-            let cost_pen = b.base_cost_weight() * 0.15;
-            let failure_pen =
-                arm.decayed_failure_penalty(now_secs, cfg.failure_decay_half_life_secs);
-            scores[idx] = exploit + explore - latency_pen - cost_pen - failure_pen;
+            // Optimistic prior ordered Http > Tier15Ssr > NativeChrome.
+            return cold_base - b.base_cost_weight() * 0.35;
         }
-    }
-    scores
+        let explore = cfg.ucb_exploration_c * (log_total / arm.observations as f64).sqrt();
+        let latency_pen =
+            cfg.latency_penalty_weight * (arm.ewma_latency_ms * inv_lat_scale).min(2.0);
+        let cost_pen = b.base_cost_weight() * 0.15;
+        let failure_pen = arm.decayed_failure_penalty(now_secs, cfg.failure_decay_half_life_secs);
+        arm.blended_yield() + explore - latency_pen - cost_pen - failure_pen
+    })
 }
 
-#[inline]
-fn contains_backend(available: &[FetchBackend], target: FetchBackend) -> bool {
-    available.contains(&target)
-}
-
-#[inline]
-fn build_fallback_chain(
-    primary: FetchBackend,
-    available: &[FetchBackend],
-    prefer_obscura_next: bool,
-) -> [Option<FetchBackend>; 3] {
-    let mut chain = [None; 3];
-    let mut len = 0usize;
-
-    let mut push = |b: FetchBackend| {
-        if b == primary || !contains_backend(available, b) || len >= 3 {
-            return;
-        }
-        if !chain[..len].contains(&Some(b)) {
-            chain[len] = Some(b);
-            len += 1;
-        }
-    };
-
-    if prefer_obscura_next {
-        push(FetchBackend::Obscura);
-    }
-
-    // Escalate upward through higher tiers first (Http -> Tier15Ssr -> NativeChrome -> Obscura).
-    let mut cur = primary.next_fallback();
-    while let Some(next) = cur {
-        push(next);
-        cur = next.next_fallback();
-    }
-    // Include any remaining available backends in enum order as final fallbacks.
-    for &b in available {
-        push(b);
-    }
-    chain
-}
-
-/// Deterministic UCB / Graduation backend selector.
+/// Deterministic UCB / graduation backend selector.
 ///
-/// Always selects from `available` (defaults to [`FetchBackend::ALL`] if empty)
+/// Selects from `available`, or from [`FetchBackend::ALL`] when it is empty,
 /// with zero heap allocations.
 pub fn choose_optimal_backend(
     state: &DomainBanditState,
@@ -1180,103 +405,56 @@ pub fn choose_optimal_backend(
     now_secs: u64,
     cfg: &GraduationConfig,
 ) -> BackendSelection {
-    let (cand_buf, cand_len) = effective_candidates(available, cfg);
-    let candidates = &cand_buf[..cand_len];
-
-    let graduation = evaluate_obscura_graduation(state, now_secs, cfg);
-    let ucb_scores = compute_ucb_scores(state, now_secs, cfg);
-
-    // 1. Respect graduation state machine decisions when the recommended arm is available.
-    match graduation.stage {
-        GraduationStage::ObscuraFallback { .. }
-            if contains_backend(candidates, FetchBackend::Obscura) =>
-        {
-            return BackendSelection {
-                primary: FetchBackend::Obscura,
-                fallback_chain: build_fallback_chain(FetchBackend::Obscura, candidates, false),
-                ucb_scores,
-                graduation,
-                is_reprobe: false,
-                reason: "obscura_fallback_active",
-            };
-        }
-        GraduationStage::ReprobingNative { candidate, .. }
-            if contains_backend(candidates, candidate) =>
-        {
-            return BackendSelection {
-                primary: candidate,
-                fallback_chain: build_fallback_chain(candidate, candidates, true),
-                ucb_scores,
-                graduation,
-                is_reprobe: true,
-                reason: "time_decayed_native_reprobe",
-            };
-        }
-        GraduationStage::GraduatedNative(native) if contains_backend(candidates, native) => {
-            return BackendSelection {
-                primary: native,
-                fallback_chain: build_fallback_chain(native, candidates, false),
-                ucb_scores,
-                graduation,
-                is_reprobe: false,
-                reason: "graduated_native_selected",
-            };
-        }
-        _ => {}
-    }
-
-    // 2. Exploratory UCB selection: skip native arms currently in active consecutive-failure
-    //    streak (unless failure penalty has decayed below threshold or no alternative exists).
-    let mut best: Option<(FetchBackend, f64)> = None;
-    for &b in candidates {
-        let arm = state.arms[b.index()];
-        let active_regression = b.is_native()
-            && arm.consecutive_failures >= cfg.demotion_consecutive_failures
-            && arm.decayed_failure_penalty(now_secs, cfg.failure_decay_half_life_secs) >= 0.45;
-        if active_regression {
-            continue;
-        }
-        let s = ucb_scores[b.index()];
-        let take = match best {
-            None => true,
-            Some((prev_b, prev_s)) => {
-                if (s - prev_s).abs() > 1e-12 {
-                    s > prev_s
-                } else {
-                    b.index() < prev_b.index()
-                }
-            }
-        };
-        if take {
-            best = Some((b, s));
-        }
-    }
-
-    // Fallback if every candidate was filtered as actively regressing.
-    let (primary, reason) = match best {
-        Some((b, _)) => (b, "ucb_optimal_selected"),
-        None => {
-            let mut fallback_best = candidates[0];
-            let mut fallback_score = ucb_scores[fallback_best.index()];
-            for &b in &candidates[1..] {
-                let s = ucb_scores[b.index()];
-                if s > fallback_score {
-                    fallback_score = s;
-                    fallback_best = b;
-                }
-            }
-            (fallback_best, "ucb_all_degraded_fallback")
-        }
+    let candidates = if available.is_empty() {
+        &FetchBackend::ALL[..]
+    } else {
+        available
     };
-
-    BackendSelection {
+    let graduation = evaluate_graduation(state, cfg);
+    let ucb_scores = compute_ucb_scores(state, now_secs, cfg);
+    let select = |primary| BackendSelection {
         primary,
-        fallback_chain: build_fallback_chain(primary, candidates, false),
         ucb_scores,
         graduation,
-        is_reprobe: false,
-        reason,
+    };
+    if let GraduationStage::Graduated(backend) = graduation.stage {
+        if candidates.contains(&backend) {
+            return select(backend);
+        }
     }
+
+    // Exploratory UCB selection: skip arms in an active failure streak until the
+    // penalty decays, unless every candidate is failing. Ties go to the lighter
+    // tier.
+    let best_of = |skip_failing: bool| {
+        let mut best: Option<(FetchBackend, f64)> = None;
+        for &b in candidates {
+            let arm = state.arms[b.index()];
+            if skip_failing
+                && arm.consecutive_failures >= cfg.demotion_consecutive_failures
+                && arm.decayed_failure_penalty(now_secs, cfg.failure_decay_half_life_secs) >= 0.45
+            {
+                continue;
+            }
+            let score = ucb_scores[b.index()];
+            let take = best.is_none_or(|(prev, prev_score)| {
+                if (score - prev_score).abs() > 1e-12 {
+                    score > prev_score
+                } else {
+                    b < prev
+                }
+            });
+            if take {
+                best = Some((b, score));
+            }
+        }
+        best.map(|(b, _)| b)
+    };
+    select(
+        best_of(true)
+            .or_else(|| best_of(false))
+            .unwrap_or(FetchBackend::NativeChrome),
+    )
 }
 
 /// Normalize a URL or host string to a lowercase domain key without port.
@@ -1386,7 +564,7 @@ impl RenderingType {
         match backend {
             FetchBackend::Http => Self::Http,
             FetchBackend::Tier15Ssr => Self::Tier15,
-            FetchBackend::NativeChrome | FetchBackend::Obscura => Self::Browser,
+            FetchBackend::NativeChrome => Self::Browser,
         }
     }
 
@@ -1767,21 +945,7 @@ impl DomainLedger {
         self.domains.get(key.as_ref())
     }
 
-    /// Evaluate Obscura graduation status for a domain (zero allocation on unknown domain).
-    #[allow(dead_code)]
-    #[inline]
-    pub fn evaluate_obscura_graduation(
-        &self,
-        domain_or_url: &str,
-        now_secs: u64,
-    ) -> GraduationDecision {
-        match self.domain_state(domain_or_url) {
-            Some(state) => evaluate_obscura_graduation(state, now_secs, &self.config),
-            None => cold_start_graduation_decision(),
-        }
-    }
-
-    /// Choose the optimal backend for a domain (zero allocation on known lowercase or unknown domains).
+    /// Choose the backend for a domain (zero allocation on known lowercase or unknown domains).
     #[inline]
     pub fn choose_optimal_backend(
         &self,
@@ -1789,13 +953,12 @@ impl DomainLedger {
         available: &[FetchBackend],
         now_secs: u64,
     ) -> BackendSelection {
-        match self.domain_state(domain_or_url) {
-            Some(state) => choose_optimal_backend(state, available, now_secs, &self.config),
-            None => cold_start_backend_selection(available, &self.config),
-        }
+        let unseen = DomainBanditState::default();
+        let state = self.domain_state(domain_or_url).unwrap_or(&unseen);
+        choose_optimal_backend(state, available, now_secs, &self.config)
     }
 
-    /// Record a fetch observation for `domain_or_url` and update its bandit / graduation state
+    /// Record a fetch observation for `domain_or_url` and update its state
     /// as well as the `(host, first_path_segment)` [`RenderingTypePredictor`].
     pub fn record_observation(
         &mut self,
@@ -1841,36 +1004,6 @@ impl DomainLedger {
             self.domains.remove(&k);
         }
     }
-
-    /// Serialize domain ledger state to JSON for persistence inside `BrainMeta`.
-    #[allow(dead_code)]
-    pub fn to_json(&self) -> Value {
-        let mut map = Map::new();
-        for (domain, state) in &self.domains {
-            if state.total_observations > 0 {
-                map.insert(domain.clone(), state.to_json());
-            }
-        }
-        Value::Object(map)
-    }
-
-    /// Deserialize domain ledger state from JSON (gracefully ignores malformed entries).
-    #[allow(dead_code)]
-    pub fn from_json(val: &Value) -> Self {
-        let mut ledger = Self::default();
-        if let Some(obj) = val.as_object() {
-            for (domain, entry) in obj {
-                let norm = normalize_domain(domain);
-                if norm.is_empty() {
-                    continue;
-                }
-                if let Some(state) = DomainBanditState::from_json(entry) {
-                    ledger.domains.insert(norm.into_owned(), state);
-                }
-            }
-        }
-        ledger
-    }
 }
 
 /// Process-wide lightweight in-memory domain ledger used by `network/` fetch planning.
@@ -1880,11 +1013,7 @@ static GLOBAL_DOMAIN_LEDGER: OnceLock<RwLock<DomainLedger>> = OnceLock::new();
 
 #[inline]
 pub(crate) fn global_ledger() -> &'static RwLock<DomainLedger> {
-    GLOBAL_DOMAIN_LEDGER.get_or_init(|| {
-        let cfg = GraduationConfig::default()
-            .with_obscura_fallback(rustscrapling_browser::obscura_fallback_allowed());
-        RwLock::new(DomainLedger::new(cfg))
-    })
+    GLOBAL_DOMAIN_LEDGER.get_or_init(RwLock::default)
 }
 
 #[inline]
@@ -1900,405 +1029,130 @@ mod tests {
     use std::hint::black_box;
     use std::time::Instant;
 
+    const SITE: &str = "https://site.example.com/page";
+    const T0: u64 = 1_700_000_000;
+
+    fn observe(
+        ledger: &mut DomainLedger,
+        backend: FetchBackend,
+        outcome: OutcomeKind,
+        latency_ms: u64,
+        at: u64,
+    ) -> GraduationDecision {
+        ledger.record_observation(
+            SITE,
+            BackendObservation {
+                backend,
+                outcome,
+                latency_ms,
+                meaningful_chars: if outcome.is_effective_success() {
+                    4_000
+                } else {
+                    0
+                },
+                timestamp_secs: T0 + at,
+            },
+        )
+    }
+
+    fn primary(ledger: &DomainLedger, at: u64) -> FetchBackend {
+        ledger
+            .choose_optimal_backend(SITE, &FetchBackend::ALL, T0 + at)
+            .primary
+    }
+
     #[test]
-    fn cold_start_prefers_http_fast_path_with_full_escalation_chain() {
+    fn cold_start_prefers_the_lightest_available_backend() {
         let ledger = DomainLedger::default();
-        let sel = ledger.choose_optimal_backend(
-            "https://docs.rust-lang.org/std/",
-            &FetchBackend::ALL,
-            1_700_000_000,
-        );
-        assert_eq!(sel.primary, FetchBackend::Http);
-        assert_eq!(sel.graduation.stage, GraduationStage::Exploring);
-        assert!(!sel.is_reprobe);
-        let chain: Vec<FetchBackend> = sel.fallbacks().collect();
-        // Default config excludes Obscura from automatic fallback chain.
-        assert_eq!(
-            chain,
-            vec![FetchBackend::Tier15Ssr, FetchBackend::NativeChrome]
-        );
-        // Explicit opt-in restores Obscura at the tail of the fallback chain.
-        let opt_in = DomainLedger::new(GraduationConfig::default().with_obscura_fallback(true));
-        let sel_opt_in = opt_in.choose_optimal_backend(
-            "https://docs.rust-lang.org/std/",
-            &FetchBackend::ALL,
-            1_700_000_000,
-        );
-        let chain_opt_in: Vec<FetchBackend> = sel_opt_in.fallbacks().collect();
-        assert_eq!(
-            chain_opt_in,
-            vec![
+        let all = ledger.choose_optimal_backend(SITE, &FetchBackend::ALL, T0);
+        assert_eq!(all.primary, FetchBackend::Http);
+        assert_eq!(all.graduation.stage, GraduationStage::Exploring);
+        assert_eq!(all, ledger.choose_optimal_backend(SITE, &[], T0));
+        let [http, ssr, chrome] = all.ucb_scores;
+        assert!(http > ssr && ssr > chrome, "{:?}", all.ucb_scores);
+        let pinned = ledger.choose_optimal_backend(SITE, &[FetchBackend::NativeChrome], T0);
+        assert_eq!(pinned.primary, FetchBackend::NativeChrome);
+    }
+
+    #[test]
+    fn chrome_graduates_after_two_successes_only_where_http_failed() {
+        use FetchBackend::NativeChrome;
+        use OutcomeKind::{BotWallOrSoft404, EffectiveSuccess};
+        let mut walled = DomainLedger::default();
+        observe(&mut walled, FetchBackend::Http, BotWallOrSoft404, 90, 0);
+        let first = observe(&mut walled, NativeChrome, EffectiveSuccess, 420, 1);
+        assert_eq!(first.stage, GraduationStage::Exploring);
+        let second = observe(&mut walled, NativeChrome, EffectiveSuccess, 390, 2);
+        assert_eq!(second.stage, GraduationStage::Graduated(NativeChrome));
+        assert_eq!(primary(&walled, 5), NativeChrome);
+
+        let mut open = DomainLedger::default();
+        for at in 0..3 {
+            let decision = observe(&mut open, NativeChrome, EffectiveSuccess, 400, at);
+            assert_eq!(decision.stage, GraduationStage::Exploring);
+        }
+        let fourth = observe(&mut open, NativeChrome, EffectiveSuccess, 400, 3);
+        assert_eq!(fourth.stage, GraduationStage::Graduated(NativeChrome));
+    }
+
+    #[test]
+    fn among_equal_yields_the_faster_backend_graduates() {
+        use OutcomeKind::EffectiveSuccess;
+        let mut ledger = DomainLedger::default();
+        for at in 0..4 {
+            observe(&mut ledger, FetchBackend::Http, EffectiveSuccess, 900, at);
+            observe(
+                &mut ledger,
                 FetchBackend::Tier15Ssr,
-                FetchBackend::NativeChrome,
-                FetchBackend::Obscura,
-            ]
-        );
-        assert!(
-            sel.ucb_scores[FetchBackend::Http.index()]
-                > sel.ucb_scores[FetchBackend::Tier15Ssr.index()]
-        );
-        assert!(
-            sel.ucb_scores[FetchBackend::Tier15Ssr.index()]
-                > sel.ucb_scores[FetchBackend::NativeChrome.index()]
-        );
-        assert!(
-            sel.ucb_scores[FetchBackend::NativeChrome.index()]
-                > sel.ucb_scores[FetchBackend::Obscura.index()]
-        );
+                EffectiveSuccess,
+                120,
+                at,
+            );
+        }
+        assert_eq!(primary(&ledger, 10), FetchBackend::Tier15Ssr);
     }
 
     #[test]
-    fn native_graduates_over_obscura_when_yield_matches_and_latency_is_lower() {
+    fn a_graduation_survives_one_failure_and_ends_after_two() {
+        use FetchBackend::NativeChrome;
+        use OutcomeKind::{BotWallOrSoft404, EffectiveSuccess};
         let mut ledger = DomainLedger::default();
-        let domain = "news.example.com";
-        let t0 = 1_700_000_000u64;
-
-        // Establish Obscura baseline: 100% effective yield, 1800ms latency.
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Obscura,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 1_800,
-                    meaningful_chars: 4_500,
-                    timestamp_secs: t0 + i,
-                },
-            );
+        for at in 0..4 {
+            observe(&mut ledger, NativeChrome, EffectiveSuccess, 400, at);
         }
-
-        // NativeChrome achieves same 100% yield at 550ms latency across 4 observations.
-        let mut last_decision = None;
-        for i in 0..4 {
-            last_decision = Some(ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::NativeChrome,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 550,
-                    meaningful_chars: 4_500,
-                    timestamp_secs: t0 + 10 + i,
-                },
-            ));
-        }
-
-        let dec = last_decision.unwrap();
+        let first = observe(&mut ledger, NativeChrome, BotWallOrSoft404, 350, 10);
+        assert_eq!(first.stage, GraduationStage::Graduated(NativeChrome));
+        let second = observe(&mut ledger, NativeChrome, BotWallOrSoft404, 350, 11);
+        assert_eq!(second.stage, GraduationStage::Exploring);
+        assert_eq!(second.recommended_backend, NativeChrome);
+        assert_eq!(primary(&ledger, 20), FetchBackend::Http);
+        // Chrome is still the answer when it is the only engine allowed.
         assert_eq!(
-            dec.stage,
-            GraduationStage::GraduatedNative(FetchBackend::NativeChrome)
-        );
-        assert!(dec.promoted_over_obscura);
-        assert_eq!(dec.reason, "native_graduated_over_obscura");
-
-        // Now Http achieves 100% yield at 120ms -> promotes even further to Http!
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Http,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 120,
-                    meaningful_chars: 4_500,
-                    timestamp_secs: t0 + 20 + i,
-                },
-            );
-        }
-
-        let sel = ledger.choose_optimal_backend(domain, &FetchBackend::ALL, t0 + 30);
-        assert_eq!(sel.primary, FetchBackend::Http);
-        assert_eq!(
-            sel.graduation.stage,
-            GraduationStage::GraduatedNative(FetchBackend::Http)
-        );
-        assert!(sel.graduation.promoted_over_obscura);
-    }
-
-    #[test]
-    fn native_does_not_graduate_if_slower_or_lower_yield_than_obscura() {
-        let mut ledger = DomainLedger::default();
-        let domain = "strict.example.com";
-        let t0 = 1_700_000_000u64;
-
-        // Obscura: 100% yield, 900ms latency.
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Obscura,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 900,
-                    meaningful_chars: 3_000,
-                    timestamp_secs: t0 + i,
-                },
-            );
-        }
-
-        // NativeChrome: 100% yield, but SLOWER (1200ms) -> must NOT graduate over Obscura.
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::NativeChrome,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 1_200,
-                    meaningful_chars: 3_000,
-                    timestamp_secs: t0 + 10 + i,
-                },
-            );
-        }
-        let dec = ledger.evaluate_obscura_graduation(domain, t0 + 20);
-        assert!(!dec.promoted_over_obscura);
-        assert_eq!(dec.stage, GraduationStage::Exploring);
-
-        // Http: fast (100ms), 3 successes + 1 soft-404 + 1 success (5 obs, 0 consecutive failures,
-        // but blended yield < Obscura's 1.0) -> must NOT graduate over Obscura.
-        for i in 0..3 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Http,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 100,
-                    meaningful_chars: 3_000,
-                    timestamp_secs: t0 + 30 + i,
-                },
-            );
-        }
-        ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Http,
-                outcome: OutcomeKind::BotWallOrSoft404,
-                latency_ms: 100,
-                meaningful_chars: 0,
-                timestamp_secs: t0 + 34,
-            },
-        );
-        ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Http,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 100,
-                meaningful_chars: 3_000,
-                timestamp_secs: t0 + 35,
-            },
-        );
-        let dec2 = ledger.evaluate_obscura_graduation(domain, t0 + 36);
-        assert!(!dec2.promoted_over_obscura);
-        assert_eq!(dec2.stage, GraduationStage::Exploring);
-    }
-
-    #[test]
-    fn consecutive_bot_wall_demotes_immediately_and_recovers_via_time_decayed_reprobe() {
-        let mut ledger = DomainLedger::new(GraduationConfig::default().with_obscura_fallback(true));
-        let domain = "protected.example.com";
-        let t0 = 1_700_000_000u64;
-
-        // 1. Graduate Http cleanly.
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Http,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 90,
-                    meaningful_chars: 5_000,
-                    timestamp_secs: t0 + i,
-                },
-            );
-        }
-        assert_eq!(
-            ledger.evaluate_obscura_graduation(domain, t0 + 5).stage,
-            GraduationStage::GraduatedNative(FetchBackend::Http)
-        );
-
-        // 2. Two consecutive bot-wall/soft-404 regressions -> immediate demotion to Obscura.
-        ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Http,
-                outcome: OutcomeKind::BotWallOrSoft404,
-                latency_ms: 80,
-                meaningful_chars: 0,
-                timestamp_secs: t0 + 10,
-            },
-        );
-        let demoted = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Http,
-                outcome: OutcomeKind::BotWallOrSoft404,
-                latency_ms: 85,
-                meaningful_chars: 0,
-                timestamp_secs: t0 + 11,
-            },
-        );
-        assert!(demoted.demoted_to_obscura);
-        assert!(matches!(
-            demoted.stage,
-            GraduationStage::ObscuraFallback {
-                demotion_count: 1,
-                ..
-            }
-        ));
-
-        // 3. During cooldown (t0 + 100 < t0 + 11 + 300), Obscura is selected safely.
-        let during_cd = ledger.choose_optimal_backend(domain, &FetchBackend::ALL, t0 + 100);
-        assert_eq!(during_cd.primary, FetchBackend::Obscura);
-        assert!(!during_cd.is_reprobe);
-
-        // 4. After cooldown elapses (t0 + 11 + 300), time-decayed re-probe opens.
-        let after_cd = ledger.choose_optimal_backend(domain, &FetchBackend::ALL, t0 + 320);
-        assert!(after_cd.primary.is_native());
-        assert!(after_cd.is_reprobe);
-        assert_eq!(after_cd.fallback_chain[0], Some(FetchBackend::Obscura));
-
-        // 5. Commit the re-probe stage and confirm 2 consecutive native successes graduate back out!
-        let reprobe_candidate = after_cd.primary;
-        // Record Obscura latency baseline so recovery checks faster native latency.
-        ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Obscura,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 1_900,
-                meaningful_chars: 5_000,
-                timestamp_secs: t0 + 50,
-            },
-        );
-        // Trigger re-probe transition at t0 + 320 via first native observation.
-        // First advance stage by evaluating at t0 + 320.
-        let dec_open = ledger.evaluate_obscura_graduation(domain, t0 + 320);
-        assert!(dec_open.reprobe_due);
-        ledger.domains.get_mut(domain).unwrap().stage = dec_open.stage;
-
-        let s1 = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: reprobe_candidate,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 110,
-                meaningful_chars: 5_000,
-                timestamp_secs: t0 + 321,
-            },
-        );
-        assert_eq!(s1.reason, "reprobe_success_confirming");
-
-        let s2 = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: reprobe_candidate,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 105,
-                meaningful_chars: 5_000,
-                timestamp_secs: t0 + 322,
-            },
-        );
-        assert!(s2.promoted_over_obscura);
-        assert_eq!(
-            s2.stage,
-            GraduationStage::GraduatedNative(reprobe_candidate)
-        );
-        assert_eq!(s2.reason, "recovered_and_graduated_native");
-    }
-
-    #[test]
-    fn failed_reprobe_returns_to_obscura_with_exponential_backoff() {
-        let mut ledger = DomainLedger::new(GraduationConfig::default().with_obscura_fallback(true));
-        let domain = "waf.example.com";
-        let t0 = 1_700_000_000u64;
-
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Http,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 100,
-                    meaningful_chars: 2_000,
-                    timestamp_secs: t0 + i,
-                },
-            );
-        }
-        // Trigger demotion #1 (cooldown = 300s).
-        for i in 0..2 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::Http,
-                    outcome: OutcomeKind::ThinContent,
-                    latency_ms: 95,
-                    meaningful_chars: 20,
-                    timestamp_secs: t0 + 10 + i,
-                },
-            );
-        }
-        let open = ledger.evaluate_obscura_graduation(domain, t0 + 320);
-        assert!(open.reprobe_due);
-        let cand = open.recommended_backend;
-        ledger.domains.get_mut(domain).unwrap().stage = open.stage;
-
-        // Re-probe hits bot wall -> immediately back to Obscura with demotion_count = 2 (600s cooldown).
-        let back = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: cand,
-                outcome: OutcomeKind::BotWallOrSoft404,
-                latency_ms: 120,
-                meaningful_chars: 0,
-                timestamp_secs: t0 + 321,
-            },
-        );
-        assert!(back.demoted_to_obscura);
-        assert_eq!(
-            back.stage,
-            GraduationStage::ObscuraFallback {
-                demoted_at_secs: t0 + 321,
-                demotion_count: 2,
-            }
-        );
-        // At +400s (< 600s), still in cooldown.
-        assert!(
-            !ledger
-                .evaluate_obscura_graduation(domain, t0 + 721)
-                .reprobe_due
-        );
-        // At +600s, re-probe opens again.
-        assert!(
             ledger
-                .evaluate_obscura_graduation(domain, t0 + 921)
-                .reprobe_due
+                .choose_optimal_backend(SITE, &[NativeChrome], T0 + 20)
+                .primary,
+            NativeChrome
         );
     }
 
     #[test]
-    fn json_roundtrip_preserves_bandit_and_graduation_state() {
+    fn a_domain_whose_every_tier_fails_recommends_chrome() {
         let mut ledger = DomainLedger::default();
-        let t0 = 1_700_000_000u64;
-        for i in 0..4 {
-            ledger.record_observation(
-                "https://Example.COM:443/path",
-                BackendObservation {
-                    backend: FetchBackend::Tier15Ssr,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 140,
-                    meaningful_chars: 3_200,
-                    timestamp_secs: t0 + i,
-                },
-            );
+        let mut last = None;
+        for backend in FetchBackend::ALL {
+            for at in 0..2 {
+                last = Some(observe(
+                    &mut ledger,
+                    backend,
+                    OutcomeKind::ThinContent,
+                    200,
+                    at,
+                ));
+            }
         }
-        let raw = ledger.to_json();
-        let restored = DomainLedger::from_json(&raw);
-        assert_eq!(restored.len(), 1);
-        let orig = ledger.domain_state("example.com").unwrap();
-        let got = restored.domain_state("example.com").unwrap();
-        assert_eq!(orig.stage, got.stage);
-        assert_eq!(orig.total_observations, got.total_observations);
-        assert_eq!(
-            orig.arm(FetchBackend::Tier15Ssr).effective_successes,
-            got.arm(FetchBackend::Tier15Ssr).effective_successes
-        );
+        let decision = last.unwrap();
+        assert_eq!(decision.stage, GraduationStage::Exploring);
+        assert_eq!(decision.recommended_backend, FetchBackend::NativeChrome);
     }
 
     #[test]
@@ -2315,8 +1169,8 @@ mod tests {
         assert!(matches!(normalize_domain("example.com"), Cow::Borrowed(_)));
     }
 
-    /// Release micro-benchmark: 100,000 backend selections + 100,000 ledger updates +
-    /// 100,000 graduation evaluations across 256 domains.
+    /// Release micro-benchmark: 100,000 backend selections + 100,000 ledger updates
+    /// across 256 domains.
     ///
     /// Run with:
     /// `CARGO_SAFE_JOBS=2 ./scripts/cargo-safe test --release -p rustscrapling-cli --bin rustscrapling -- domain_ledger::tests::bench_domain_ledger_100k --ignored --nocapture`
@@ -2339,7 +1193,7 @@ mod tests {
                 ledger.record_observation(
                     d,
                     BackendObservation {
-                        backend: FetchBackend::ALL[(i + k as usize) % 4],
+                        backend: FetchBackend::ALL[(i + k as usize) % FetchBackend::COUNT],
                         outcome,
                         latency_ms: 80 + ((i as u64 * 37) % 1_500),
                         meaningful_chars: if outcome.is_effective_success() {
@@ -2384,7 +1238,7 @@ mod tests {
         let mut upd_acc = 0usize;
         for i in 0..N {
             let d = &domains[i & 255];
-            let backend = FetchBackend::ALL[i & 3];
+            let backend = FetchBackend::ALL[i % FetchBackend::COUNT];
             let outcome = if i % 19 == 0 {
                 OutcomeKind::BotWallOrSoft404
             } else if i % 23 == 0 {
@@ -2411,21 +1265,9 @@ mod tests {
         black_box(upd_acc);
         let upd_elapsed = t_upd.elapsed();
 
-        // 4. 100,000 graduation evaluations
-        let t_grad = Instant::now();
-        let mut grad_acc = 0usize;
-        for i in 0..N {
-            let d = &domains[i & 255];
-            let g = ledger.evaluate_obscura_graduation(d, t0 + 10_000 + (i as u64 % 1_000));
-            grad_acc = grad_acc.wrapping_add(g.recommended_backend.index());
-        }
-        black_box(grad_acc);
-        let grad_elapsed = t_grad.elapsed();
-
         let sel_ms = sel_elapsed.as_secs_f64() * 1_000.0;
         let cold_ms = cold_elapsed.as_secs_f64() * 1_000.0;
         let upd_ms = upd_elapsed.as_secs_f64() * 1_000.0;
-        let grad_ms = grad_elapsed.as_secs_f64() * 1_000.0;
 
         println!("\n| Benchmark (N = 100,000) | Total (ms) | ns / op | Ops / sec |");
         println!("|---|---:|---:|---:|");
@@ -2447,163 +1289,6 @@ mod tests {
             upd_elapsed.as_nanos() as f64 / N as f64,
             N as f64 / upd_elapsed.as_secs_f64()
         );
-        println!(
-            "| `evaluate_obscura_graduation` (256 domains) | {:.3} | {:.1} | {:.0} |",
-            grad_ms,
-            grad_elapsed.as_nanos() as f64 / N as f64,
-            N as f64 / grad_elapsed.as_secs_f64()
-        );
-    }
-
-    #[test]
-    fn l5_07_native_chrome_fast_graduates_after_http_regression() {
-        let mut ledger = DomainLedger::default();
-        let t0 = 1_700_000_000u64;
-        let domain = "https://waf-fast-grad.example.com/page";
-
-        // 1. HTTP hits a bot-wall.
-        ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::Http,
-                outcome: OutcomeKind::BotWallOrSoft404,
-                latency_ms: 90,
-                meaningful_chars: 0,
-                timestamp_secs: t0,
-            },
-        );
-        // 2. First NativeChrome success -> still Exploring.
-        let d1 = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::NativeChrome,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 420,
-                meaningful_chars: 4_500,
-                timestamp_secs: t0 + 1,
-            },
-        );
-        assert_eq!(d1.stage, GraduationStage::Exploring);
-
-        // 3. Second NativeChrome success -> fast-graduates to NativeChrome!
-        let d2 = ledger.record_observation(
-            domain,
-            BackendObservation {
-                backend: FetchBackend::NativeChrome,
-                outcome: OutcomeKind::EffectiveSuccess,
-                latency_ms: 390,
-                meaningful_chars: 4_800,
-                timestamp_secs: t0 + 2,
-            },
-        );
-        assert_eq!(
-            d2.stage,
-            GraduationStage::GraduatedNative(FetchBackend::NativeChrome)
-        );
-        assert!(d2.promoted_over_obscura);
-        let sel = ledger.choose_optimal_backend(domain, &FetchBackend::ALL, t0 + 5);
-        assert_eq!(sel.primary, FetchBackend::NativeChrome);
-    }
-
-    #[test]
-    fn l5_07_cold_start_fast_path_matches_full_evaluation() {
-        let ledger = DomainLedger::default();
-        let empty = DomainBanditState::default();
-        let t0 = 1_700_000_000u64;
-
-        for candidates in [
-            &FetchBackend::ALL[..],
-            &[FetchBackend::NativeChrome, FetchBackend::Obscura][..],
-            &[FetchBackend::Obscura][..],
-            &[][..],
-        ] {
-            let fast = ledger.choose_optimal_backend("unseen.example.net", candidates, t0);
-            let full = choose_optimal_backend(&empty, candidates, t0, &ledger.config);
-            assert_eq!(fast, full);
-        }
-        assert_eq!(
-            ledger.evaluate_obscura_graduation("unseen.example.net", t0),
-            evaluate_obscura_graduation(&empty, t0, &ledger.config)
-        );
-    }
-
-    #[test]
-    fn l6_02_default_ledger_never_auto_demotes_or_selects_obscura() {
-        let mut ledger = DomainLedger::default();
-        assert!(!ledger.config.allow_obscura_fallback);
-        let domain = "protected-default.example.com";
-        let t0 = 1_700_000_000u64;
-
-        // Graduate NativeChrome first.
-        for i in 0..4 {
-            ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::NativeChrome,
-                    outcome: OutcomeKind::EffectiveSuccess,
-                    latency_ms: 400,
-                    meaningful_chars: 5_000,
-                    timestamp_secs: t0 + i,
-                },
-            );
-        }
-
-        // Consecutive bot-wall regressions on NativeChrome must NOT demote to ObscuraFallback.
-        let mut last = None;
-        for i in 0..3 {
-            last = Some(ledger.record_observation(
-                domain,
-                BackendObservation {
-                    backend: FetchBackend::NativeChrome,
-                    outcome: OutcomeKind::BotWallOrSoft404,
-                    latency_ms: 350,
-                    meaningful_chars: 0,
-                    timestamp_secs: t0 + 10 + i,
-                },
-            ));
-        }
-        let dec = last.unwrap();
-        assert!(!dec.demoted_to_obscura);
-        assert_ne!(dec.recommended_backend, FetchBackend::Obscura);
-        assert!(!matches!(
-            dec.stage,
-            GraduationStage::ObscuraFallback { .. }
-        ));
-
-        // Even with FetchBackend::ALL passed, Obscura is never selected as primary or fallback.
-        let sel = ledger.choose_optimal_backend(domain, &FetchBackend::ALL, t0 + 20);
-        assert_ne!(sel.primary, FetchBackend::Obscura);
-        assert!(!sel.fallbacks().any(|b| b == FetchBackend::Obscura));
-
-        // Legacy persisted JSON with `obscura_fallback` stage also never routes to Obscura by default.
-        let legacy_json = serde_json::json!({
-            "legacy.example.com": {
-                "stage": {
-                    "kind": "obscura_fallback",
-                    "demoted_at_secs": t0,
-                    "demotion_count": 1
-                },
-                "total_observations": 2,
-                "arms": {}
-            }
-        });
-        let restored = DomainLedger::from_json(&legacy_json);
-        let legacy_sel =
-            restored.choose_optimal_backend("legacy.example.com", &FetchBackend::ALL, t0 + 10);
-        assert_ne!(legacy_sel.primary, FetchBackend::Obscura);
-        assert!(!legacy_sel.fallbacks().any(|b| b == FetchBackend::Obscura));
-    }
-
-    #[test]
-    fn l6_02_explicit_obscura_pin_still_works_when_fallback_disabled() {
-        let ledger = DomainLedger::default();
-        let sel = ledger.choose_optimal_backend(
-            "pinned.example.com",
-            &[FetchBackend::Obscura],
-            1_700_000_000,
-        );
-        assert_eq!(sel.primary, FetchBackend::Obscura);
-        assert_eq!(sel.fallbacks().count(), 0);
     }
 
     #[test]

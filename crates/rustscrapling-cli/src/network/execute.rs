@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use crate::browser_adapter::BrowserLane;
 use crate::domain_ledger::{
     global_ledger, now_unix_secs, BackendObservation, BackendSelection, DomainLedger, FetchBackend,
-    GraduationStage, OutcomeKind, RenderingPrediction, RenderingType,
+    OutcomeKind, RenderingPrediction, RenderingType,
 };
 
 use super::daemon_bridge::request_via_daemon;
@@ -1288,8 +1288,8 @@ fn http_tier_attempt(trace: TierAttemptTrace) -> rustscrapling_fetch::TierAttemp
 }
 
 /// Post-escalation bot-wall verification for browser responses so a failed
-/// Native Chrome attempt triggers Obscura fallback rather than leaking a
-/// challenge page or poisoning the domain ledger.
+/// Chrome attempt returns a typed error rather than leaking a challenge page
+/// or poisoning the domain ledger.
 pub(crate) fn is_post_escalation_bot_wall(
     status: u16,
     headers: &[(String, String)],
@@ -1303,74 +1303,24 @@ pub(crate) fn is_post_escalation_bot_wall(
         .is_some_and(|err| err.kind == FetchErrorKind::Blocked)
 }
 
-/// Return the static slice of candidate backends permitted by `tier` and explicit
-/// CLI engine pins (`--chrome-path`, `--obscura-path`).
-pub(crate) fn available_backends_for_options(
-    tier: FetchTier,
-    options: &RequestOptions,
-) -> &'static [FetchBackend] {
-    const ONLY_HTTP: &[FetchBackend] = &[FetchBackend::Http];
-    const ONLY_CHROME: &[FetchBackend] = &[FetchBackend::NativeChrome];
-    const ONLY_OBSCURA: &[FetchBackend] = &[FetchBackend::Obscura];
-    const BROWSER_BOTH: &[FetchBackend] = &[FetchBackend::NativeChrome, FetchBackend::Obscura];
-    const AUTO_PINNED_CHROME: &[FetchBackend] = &[
-        FetchBackend::Http,
-        FetchBackend::Tier15Ssr,
-        FetchBackend::NativeChrome,
-    ];
-    const AUTO_PINNED_OBSCURA: &[FetchBackend] = &[
-        FetchBackend::Http,
-        FetchBackend::Tier15Ssr,
-        FetchBackend::Obscura,
-    ];
-
+/// The backends `tier` may use.
+pub(crate) fn available_backends(tier: FetchTier) -> &'static [FetchBackend] {
     match tier {
-        FetchTier::Http => ONLY_HTTP,
-        FetchTier::Auto => {
-            if options.obscura_path.is_some() {
-                AUTO_PINNED_OBSCURA
-            } else if options.chrome_path.is_some() {
-                AUTO_PINNED_CHROME
-            } else {
-                &FetchBackend::ALL
-            }
-        }
-        FetchTier::Browser | FetchTier::Headed => {
-            if options.obscura_path.is_some() {
-                ONLY_OBSCURA
-            } else if options.chrome_path.is_some() {
-                ONLY_CHROME
-            } else {
-                BROWSER_BOTH
-            }
-        }
+        FetchTier::Http => &[FetchBackend::Http],
+        FetchTier::Auto => &FetchBackend::ALL,
+        FetchTier::Browser | FetchTier::Headed => &[FetchBackend::NativeChrome],
     }
-}
-
-/// Deterministic fetch-planning hook backed by a provided [`DomainLedger`].
-#[allow(dead_code)]
-pub(crate) fn plan_backend_selection_with_ledger(
-    ledger: &DomainLedger,
-    target: &str,
-    options: &RequestOptions,
-    tier: FetchTier,
-    now_secs: u64,
-) -> BackendSelection {
-    let available = available_backends_for_options(tier, options);
-    ledger.choose_optimal_backend(target, available, now_secs)
 }
 
 /// Deterministic combined backend + `(host, first_path_segment)` rendering prediction hook.
 pub(crate) fn plan_backend_and_prediction_with_ledger(
     ledger: &DomainLedger,
     target: &str,
-    options: &RequestOptions,
     tier: FetchTier,
     now_secs: u64,
 ) -> (BackendSelection, Option<RenderingPrediction>) {
-    let available = available_backends_for_options(tier, options);
     (
-        ledger.choose_optimal_backend(target, available, now_secs),
+        ledger.choose_optimal_backend(target, available_backends(tier), now_secs),
         ledger.predict_rendering_type(target, now_secs),
     )
 }
@@ -1380,15 +1330,14 @@ pub(crate) fn plan_backend_and_prediction_with_ledger(
 #[inline]
 fn plan_backend_and_prediction(
     target: &str,
-    options: &RequestOptions,
     tier: FetchTier,
     now_secs: u64,
 ) -> (BackendSelection, Option<RenderingPrediction>) {
     if let Ok(guard) = global_ledger().read() {
-        plan_backend_and_prediction_with_ledger(&guard, target, options, tier, now_secs)
+        plan_backend_and_prediction_with_ledger(&guard, target, tier, now_secs)
     } else {
         let empty = DomainLedger::default();
-        plan_backend_and_prediction_with_ledger(&empty, target, options, tier, now_secs)
+        plan_backend_and_prediction_with_ledger(&empty, target, tier, now_secs)
     }
 }
 
@@ -1556,60 +1505,8 @@ pub(crate) fn harvest_handoff_cookies(
         .unwrap_or(0)
 }
 
-/// Browser engine selection order when escalating to or running on the browser tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BrowserEngineOrder {
-    /// Explicit `--chrome-path` pin (no fallback).
-    PinnedChrome,
-    /// Explicit `--obscura-path` pin (no fallback).
-    PinnedObscura,
-    /// Explicit `--cdp-url` remote endpoint (no local launch).
-    RemoteCdp,
-    /// Native Chrome first (fast-exit + stealth + Turnstile solver); fall back
-    /// to Obscura only if Native Chrome is unavailable, fails, or hits a bot-wall.
-    NativeChromeFirst,
-    /// Obscura first (when Native Chrome is unavailable or explicitly demoted
-    /// on this domain by the ledger).
-    ObscuraFirst,
-}
-
-/// Choose browser engine order for escalation or direct browser execution.
-///
-/// Prefers **Native Chrome first** whenever Chrome is installed unless the user
-/// pinned an explicit engine or the domain ledger explicitly demoted Native
-/// Chrome to Obscura on this domain.
-pub(crate) fn select_browser_engine_order(
-    options: &RequestOptions,
-    selection: &BackendSelection,
-    has_installed_chrome: bool,
-    has_installed_obscura: bool,
-) -> BrowserEngineOrder {
-    if options.cdp_url.is_some() {
-        return BrowserEngineOrder::RemoteCdp;
-    }
-    if options.obscura_path.is_some() {
-        return BrowserEngineOrder::PinnedObscura;
-    }
-    if options.chrome_path.is_some() {
-        return BrowserEngineOrder::PinnedChrome;
-    }
-    if !has_installed_chrome && has_installed_obscura {
-        return BrowserEngineOrder::ObscuraFirst;
-    }
-    if selection.primary == FetchBackend::Obscura
-        && matches!(
-            selection.graduation.stage,
-            GraduationStage::ObscuraFallback { .. }
-        )
-        && has_installed_obscura
-    {
-        return BrowserEngineOrder::ObscuraFirst;
-    }
-    BrowserEngineOrder::NativeChromeFirst
-}
-
 /// Discover an installed Native Chrome/Chromium/Brave executable when no
-/// explicit `--chrome-path`, `--obscura-path`, or `--cdp-url` is provided.
+/// explicit `--chrome-path` or `--cdp-url` is provided.
 ///
 /// Precedence:
 /// 1. `RUSTSCRAPLING_CHROME_PATH` environment variable
@@ -1857,7 +1754,6 @@ fn execute_tier_inner(
     {
         return fetch_youtube_media_fast_path(target, options);
     }
-    let explicit_timezone = options.timezone.is_some() || persona.is_some();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2015,7 +1911,7 @@ fn execute_tier_inner(
             let mut escalate_from_browser = false;
             let bandit_now_secs = now_unix_secs();
             let (bandit_plan, rendering_prediction) =
-                plan_backend_and_prediction(target, options, effective_tier, bandit_now_secs);
+                plan_backend_and_prediction(target, effective_tier, bandit_now_secs);
 
             let http_fast_eligible = auto_http_fast_path_eligible(
                 tier,
@@ -2034,13 +1930,9 @@ fn execute_tier_inner(
                     .is_some_and(|u| global_handoff_jar().has_active_session(&u));
             let predictor_skips_http = rendering_prediction
                 .is_some_and(|p| p.rendering_type == RenderingType::Browser)
-                && available_backends_for_options(effective_tier, options)
-                    .contains(&FetchBackend::NativeChrome);
+                && available_backends(effective_tier).contains(&FetchBackend::NativeChrome);
             let bandit_skips_http = !has_active_handoff
-                && (matches!(
-                    bandit_plan.primary,
-                    FetchBackend::NativeChrome | FetchBackend::Obscura
-                ) || predictor_skips_http);
+                && (bandit_plan.primary == FetchBackend::NativeChrome || predictor_skips_http);
 
             if http_fast_eligible && bandit_skips_http {
                 escalate_from_browser = true;
@@ -2335,56 +2227,21 @@ fn execute_tier_inner(
                 persona.is_some(),
                 &fingerprint,
             );
-            let installed_chrome = if options.chrome_path.is_none()
-                && options.obscura_path.is_none()
-                && options.cdp_url.is_none()
-            {
+            let chrome_path = if options.chrome_path.is_none() && options.cdp_url.is_none() {
                 discover_native_chrome()
             } else {
-                None
+                options.chrome_path.clone()
             };
-            let installed_obscura = if options.chrome_path.is_none()
-                && options.obscura_path.is_none()
-                && options.cdp_url.is_none()
-            {
-                rustscrapling_browser::installed::obscura_executable_if_allowed()
-            } else {
-                None
-            };
-            let engine_order = select_browser_engine_order(
-                options,
-                &bandit_plan,
-                installed_chrome.is_some(),
-                installed_obscura.is_some(),
-            );
-            let (primary_chrome_path, primary_obscura_path, primary_browser_backend) =
-                match engine_order {
-                    BrowserEngineOrder::PinnedChrome => {
-                        (options.chrome_path.clone(), None, FetchBackend::NativeChrome)
-                    }
-                    BrowserEngineOrder::PinnedObscura => {
-                        (None, options.obscura_path.clone(), FetchBackend::Obscura)
-                    }
-                    BrowserEngineOrder::RemoteCdp => (None, None, FetchBackend::NativeChrome),
-                    BrowserEngineOrder::NativeChromeFirst => {
-                        (installed_chrome.clone(), None, FetchBackend::NativeChrome)
-                    }
-                    BrowserEngineOrder::ObscuraFirst => {
-                        (None, installed_obscura.clone(), FetchBackend::Obscura)
-                    }
-                };
             let lane = BrowserLane::open_configured(crate::browser_adapter::BrowserLaneOptions {
-                chrome_path: primary_chrome_path,
-                obscura_path: primary_obscura_path,
+                chrome_path,
                 endpoint: options.cdp_url.clone(),
                 proxy: options.proxy.clone(),
-                init_script: effective_init_script.clone(),
-                wait: wait_policy.clone(),
+                init_script: effective_init_script,
+                wait: wait_policy,
                 chrome_no_sandbox,
-                pre_extract: pre_extract.clone(),
+                pre_extract,
                 limitbreak: lb.clone(),
-                fingerprint: lane_fingerprint.clone(),
-                explicit_timezone,
+                fingerprint: lane_fingerprint,
                 disable_auto_install: false,
             });
             if lane.is_none() && escalate_from_browser {
@@ -2403,111 +2260,28 @@ fn execute_tier_inner(
                 policy.browser_timeout = Some(compute_remaining_browser_budget(remaining));
             }
             let mut fetcher = build_fetcher(
-                client.clone(),
-                policy.clone(),
+                client,
+                policy,
                 lane.as_ref().map(|l| l.backend()),
             );
             if let Some(auth_runtime) = auth_runtime {
                 fetcher = fetcher.with_auth(auth_runtime);
             }
             let tier_exec_started = Instant::now();
-            let mut outcome = if escalate_from_browser {
+            let outcome = if escalate_from_browser {
                 tokio::time::timeout_at(
                     deadline,
-                    fetcher.fetch_from(html_req.clone(), FetchTier::Browser),
+                    fetcher.fetch_from(html_req, FetchTier::Browser),
                 )
                 .await
             } else {
-                tokio::time::timeout_at(deadline, fetcher.fetch(req.clone(), effective_tier)).await
+                tokio::time::timeout_at(deadline, fetcher.fetch(req, effective_tier)).await
             };
-            let mut tier_exec_ms = tier_exec_started.elapsed().as_millis() as u64;
-            let mut active_browser_backend = primary_browser_backend;
-            // Close the primary browser before any fallback or runtime shutdown,
+            let tier_exec_ms = tier_exec_started.elapsed().as_millis() as u64;
+            // Close the browser before the runtime shuts down,
             // so throwaway profiles are deleted while child handles are still valid.
             if let Some(lane) = lane {
                 lane.shutdown().await;
-            }
-
-            // Native-First -> Obscura fallback: if Native Chrome was selected first
-            // and failed, hit a post-escalation bot-wall, or timed out with budget
-            // remaining, record the NativeChrome failure and fall back to Obscura.
-            let primary_hit_bot_wall = matches!(
-                &outcome,
-                Ok(Ok(resp))
-                    if resp.tier != FetchTier::Http
-                        && is_post_escalation_bot_wall(
-                            resp.status,
-                            &resp.headers,
-                            &resp.body,
-                            &resp.final_url,
-                        )
-            );
-            let should_fallback_to_obscura = engine_order == BrowserEngineOrder::NativeChromeFirst
-                && installed_obscura.is_some()
-                && (primary_hit_bot_wall || !matches!(&outcome, Ok(Ok(_))))
-                && deadline.saturating_duration_since(tokio::time::Instant::now())
-                    >= Duration::from_secs(2);
-            if should_fallback_to_obscura {
-                let fail_outcome = if primary_hit_bot_wall
-                    || matches!(
-                        &outcome,
-                        Ok(Err(err)) if err.kind == FetchErrorKind::Blocked
-                    ) {
-                    OutcomeKind::BotWallOrSoft404
-                } else {
-                    OutcomeKind::TransportError
-                };
-                record_global_observation(
-                    target,
-                    BackendObservation {
-                        backend: FetchBackend::NativeChrome,
-                        outcome: fail_outcome,
-                        latency_ms: tier_exec_ms,
-                        meaningful_chars: 0,
-                        timestamp_secs: bandit_now_secs,
-                    },
-                );
-                let fallback_lane =
-                    BrowserLane::open_configured(crate::browser_adapter::BrowserLaneOptions {
-                        chrome_path: None,
-                        obscura_path: installed_obscura,
-                        endpoint: None,
-                        proxy: options.proxy.clone(),
-                        init_script: effective_init_script,
-                        wait: wait_policy,
-                        chrome_no_sandbox,
-                        pre_extract,
-                        limitbreak: lb.clone(),
-                        fingerprint: lane_fingerprint,
-                        explicit_timezone,
-                        disable_auto_install: false,
-                    });
-                if let Some(fb_lane) = fallback_lane {
-                    if tier == FetchTier::Auto {
-                        let remaining =
-                            deadline.saturating_duration_since(tokio::time::Instant::now());
-                        policy.browser_timeout = Some(compute_remaining_browser_budget(remaining));
-                    }
-                    let fb_fetcher =
-                        build_fetcher(client, policy, Some(fb_lane.backend()));
-                    let fb_started = Instant::now();
-                    outcome = if escalate_from_browser {
-                        tokio::time::timeout_at(
-                            deadline,
-                            fb_fetcher.fetch_from(html_req, FetchTier::Browser),
-                        )
-                        .await
-                    } else {
-                        tokio::time::timeout_at(
-                            deadline,
-                            fb_fetcher.fetch(req, effective_tier),
-                        )
-                        .await
-                    };
-                    tier_exec_ms = fb_started.elapsed().as_millis() as u64;
-                    active_browser_backend = FetchBackend::Obscura;
-                    fb_lane.shutdown().await;
-                }
             }
 
             match outcome {
@@ -2521,7 +2295,7 @@ fn execute_tier_inner(
                     } else if resp.tier == FetchTier::Http {
                         FetchBackend::Http
                     } else {
-                        active_browser_backend
+                        FetchBackend::NativeChrome
                     };
                     // Post-escalation Zero-Bot-Wall guarantee: never silently return
                     // a WAF/challenge interstitial from `auto` as a fake success.
@@ -2618,7 +2392,7 @@ fn execute_tier_inner(
                     record_global_observation(
                         target,
                         BackendObservation {
-                            backend: active_browser_backend,
+                            backend: FetchBackend::NativeChrome,
                             outcome: err_outcome,
                             latency_ms: tier_exec_ms,
                             meaningful_chars: 0,

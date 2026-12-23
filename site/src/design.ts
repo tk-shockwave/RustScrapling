@@ -34,7 +34,7 @@ interface DesignCopy {
   mediaTitle: string;
   mediaNote: string;
   download: string;
-  mediaAlt: [perf: string, overview: string, h2h: string];
+  mediaAlt: [perf: string, h2h: string];
 }
 
 const en: DesignCopy = {
@@ -61,8 +61,8 @@ const en: DesignCopy = {
       "The complaints about tools of this kind come down to these three, so every change is judged on them.",
     ],
     [
-      "Obscura by default, Chrome only for Cloudflare",
-      "Obscura, a browser written in Rust, replaces Chrome for everything Chrome does in Scrapling except one thing it cannot do: pass Cloudflare. That one path uses Chrome, as upstream does, and is optimised to the limit.",
+      "Chrome, with an optional lighter engine in front",
+      "Pages that need a browser go to Chrome, as they do upstream. A daemon can load them with Lightpanda first, which is much lighter, and Chrome takes over the ones it cannot read. WAF challenges always go to Chrome.",
     ],
     [
       "No fake success",
@@ -91,7 +91,7 @@ const en: DesignCopy = {
       layer: "Tiers",
       items: [
         ["http", "HTTP/2 client with browser TLS impersonation and DoH"],
-        ["browser", "CDP driven directly: Obscura, Chrome for Testing"],
+        ["browser", "CDP driven directly: Chrome, and Lightpanda in the daemon"],
       ],
     },
     {
@@ -116,11 +116,11 @@ const en: DesignCopy = {
       effect: "One detection signal that a wrapper around Chrome cannot hide is simply not there.",
     },
     {
-      id: "D-041",
-      title: "Chrome is for Cloudflare only",
-      why: "Obscura cannot pass a Cloudflare challenge. On those pages it ran its solver for 30 seconds and timed out (issue #37).",
-      what: "Once a page is known to be Cloudflare, the ladder skips Obscura and goes straight to Chrome. Every other page stays on Obscura.",
-      effect: "40 of 40 trials on the Cloudflare and bot-check pages succeeded in the benchmark.",
+      id: "D-064",
+      title: "Chrome reads what a lighter engine cannot",
+      why: "Chrome keeps a lot of memory for pages that a lighter engine can also read, but no lighter engine reads them all.",
+      what: "A daemon that is given a Lightpanda binary opens pages there first. A WAF challenge, a refusal, a timeout or a nearly empty page goes to Chrome, which then serves that host directly for an hour.",
+      effect: "On 12 pages that need JavaScript, Lightpanda took a median 1.6 s and 213 MiB, Chrome 3.6 s and 5,121 MiB.",
     },
     {
       id: "D-044",
@@ -160,7 +160,7 @@ const en: DesignCopy = {
       title: "The internal network stays closed",
       why: "Agents pass on URLs they found on the web. A redirect, an iframe or a page's own fetch() could reach 127.0.0.1.",
       what: "All browser traffic goes through an inspecting loopback proxy that resolves each host once and pins it. RUSTSCRAPLING_PUBLIC_ONLY limits the CLI and the daemon to public addresses (D-042).",
-      effect: "Redirects, sub-resources and DNS rebinding are covered on both Obscura and Chrome.",
+      effect: "Redirects, sub-resources and DNS rebinding are covered in the browser too.",
     },
     {
       id: "D-060",
@@ -184,7 +184,6 @@ const en: DesignCopy = {
   download: "Download PNG",
   mediaAlt: [
     "Performance card. On 195 cold trials RustScrapling fetched 97.4% of pages at a median 0.30 s and 38 MB, against StealthyFetcher at 87.2%, 8.07 s and 1,512 MB: 27 times faster and 40 times lighter.",
-    "Overview card. The RustScrapling mascot and the fetch ladder: HTTP took 140 of 190 successes, the Obscura browser 50, and Chrome passed all 40 Cloudflare trials.",
     "Head-to-head card. Against upstream StealthyFetcher on the same trials: faster on 35 of 35 URLs both fetched, 27 times faster median fetch, 40 times less memory, 39 times less CPU, 8.5 times faster on Cloudflare pages, no timeouts, 5.3 times less total wall time.",
   ],
 };
@@ -203,8 +202,8 @@ const ja: DesignCopy = {
     ["主な利用者はエージェント", "設計で迷ったら、AI エージェントや調査の処理系が呼びやすく、読み取りやすいほうを選びます。"],
     ["取得率、速さ、軽さ", "この種のツールへの不満はこの3つに集約されます。だから変更はすべてこの3つで評価します。"],
     [
-      "ブラウザは Obscura、Chrome は Cloudflare だけ",
-      "Scrapling で Chrome が担う役割は、Rust 製のブラウザ Obscura が引き受けます。ただし Obscura では Cloudflare を越えられません。その経路だけは本家と同じく Chrome を使い、限界まで最適化します。",
+      "ブラウザは Chrome。軽いエンジンを前に置ける",
+      "ブラウザが要るページは、本家と同じく Chrome で開きます。daemon では、ずっと軽い Lightpanda を先に使い、読めなかったページだけを Chrome に渡すこともできます。WAF のチャレンジは必ず Chrome で処理します。",
     ],
     ["見せかけの成功はしない", "結果はページの本当の内容か、型の付いた失敗(ブロック、本文が薄い、時間切れ)のどちらかです。実装していないオプションは型の付いたエラーを返します。"],
   ],
@@ -230,7 +229,7 @@ const ja: DesignCopy = {
       layer: "段",
       items: [
         ["http", "ブラウザに似せた TLS と DoH を持つ HTTP/2 クライアント"],
-        ["browser", "CDP を直接操作。Obscura と Chrome for Testing"],
+        ["browser", "CDP を直接操作。Chrome と、daemon の Lightpanda"],
       ],
     },
     {
@@ -255,11 +254,11 @@ const ja: DesignCopy = {
       effect: "Chrome を包むだけのツールでは外から隠せない検出の手がかりが、そもそも生じません。",
     },
     {
-      id: "D-041",
-      title: "Chrome は Cloudflare 専用にする",
-      why: "Obscura は Cloudflare のチャレンジを越えられません。そうしたページでは解けないソルバを30秒回し、時間切れになっていました(issue #37)。",
-      what: "Cloudflare と分かったページでは Obscura を飛ばし、直接 Chrome で取ります。それ以外のページは Obscura のままです。",
-      effect: "ベンチマークでは Cloudflare とボット検査のページの40試行すべてで成功しました。",
+      id: "D-064",
+      title: "軽いエンジンが読めないページを Chrome が引き継ぐ",
+      why: "軽いエンジンでも読めるページに Chrome を使うと、メモリを多く使います。とはいえ、すべてのページを読める軽いエンジンはありません。",
+      what: "Lightpanda のバイナリを指定した daemon は、まず Lightpanda でページを開きます。WAF のチャレンジ、拒否、時間切れ、ほとんど空のページは Chrome が引き継ぎ、そのホストは1時間 Chrome で直接取ります。",
+      effect: "JavaScript が要る12ページでは、Lightpanda は中央値1.6秒で最大213 MiB、Chrome は3.6秒で5,121 MiB でした。",
     },
     {
       id: "D-044",
@@ -299,7 +298,7 @@ const ja: DesignCopy = {
       title: "内部ネットワークは閉じておく",
       why: "エージェントは Web で見つけた URL をそのまま渡します。リダイレクトや iframe、ページ自身の fetch() で 127.0.0.1 に届くおそれがありました。",
       what: "ブラウザの通信はすべて、検査つきのローカルのプロキシを通します。プロキシはホスト名を1回だけ解決して固定します。RUSTSCRAPLING_PUBLIC_ONLY を設定すると、CLI と daemon も公開アドレスにしか取りに行きません(D-042)。",
-      effect: "リダイレクト、ページ内の読み込み、DNS リバインディングを、Obscura でも Chrome でも塞いでいます。",
+      effect: "リダイレクト、ページ内の読み込み、DNS リバインディングを、ブラウザの中でも塞いでいます。",
     },
     {
       id: "D-060",
@@ -323,7 +322,6 @@ const ja: DesignCopy = {
   download: "PNG を保存",
   mediaAlt: [
     "性能の画像。195回のコールドの試行で、RustScrapling は取得率 97.4%、中央値 0.30 秒、38 MB でした。StealthyFetcher は 87.2%、8.07 秒、1,512 MB で、速さは27倍、軽さは40倍です。",
-    "概要の画像。RustScrapling のマスコットと取得の段を示します。成功190件のうち HTTP が140件、Obscura のブラウザが50件を取り、Chrome は Cloudflare の40試行すべてを通りました。",
     "比較の画像。同じ試行で上流の StealthyFetcher と比べ、両方が取得できた 35 の URL すべてで速く、取得時間の中央値は27倍速く、メモリは40分の1、CPU 時間は39分の1、Cloudflare のページでは8.5倍速く、時間切れは0回、全試行の実時間は5.3分の1でした。",
   ],
 };
@@ -342,8 +340,8 @@ const zh: DesignCopy = {
     ["主要用户是智能体", "设计上难以取舍时，选择 AI 智能体或研究流程更容易调用和解析的方案。"],
     ["成功率、速度、轻量", "人们对这类工具的不满归结为这三点，所以每项改动都按这三点评估。"],
     [
-      "默认 Obscura,Chrome 只用于 Cloudflare",
-      "Chrome 在 Scrapling 中承担的角色，由 Rust 编写的浏览器 Obscura 接替。唯独 Cloudflare 它过不去：这一条路径和上游一样使用 Chrome,并优化到极限。",
+      "使用 Chrome,前面可加更轻的引擎",
+      "需要浏览器的页面和上游一样交给 Chrome。daemon 可以先用轻得多的 Lightpanda 打开，读不了的页面再由 Chrome 接手。WAF 质询始终由 Chrome 处理。",
     ],
     ["不伪造成功", "结果要么是页面的真实内容，要么是带类型的失败(被拦截、正文过少、超时)。未实现的选项返回带类型的错误。"],
   ],
@@ -369,7 +367,7 @@ const zh: DesignCopy = {
       layer: "层级",
       items: [
         ["http", "模拟浏览器 TLS、支持 DoH 的 HTTP/2 客户端"],
-        ["browser", "直接驱动 CDP:Obscura 与 Chrome for Testing"],
+        ["browser", "直接驱动 CDP:Chrome,以及 daemon 中的 Lightpanda"],
       ],
     },
     {
@@ -394,11 +392,11 @@ const zh: DesignCopy = {
       effect: "仅包装 Chrome 的工具无法从外部隐藏的检测信号，在这里根本不会出现。",
     },
     {
-      id: "D-041",
-      title: "Chrome 只用于 Cloudflare",
-      why: "Obscura 无法通过 Cloudflare 质询。在这些页面上它会空跑 30 秒求解器后超时(issue #37)。",
-      what: "一旦确认是 Cloudflare 页面，阶梯就跳过 Obscura 直接使用 Chrome。其他页面仍用 Obscura。",
-      effect: "基准测试中,Cloudflare 与机器人检测页面的 40 次试验全部成功。",
+      id: "D-064",
+      title: "轻引擎读不了的页面由 Chrome 接手",
+      why: "轻引擎也能读的页面用 Chrome 打开会占用大量内存，但没有哪个轻引擎能读所有页面。",
+      what: "指定了 Lightpanda 的 daemon 先用它打开页面。WAF 质询、拒绝、超时或几乎为空的页面交给 Chrome,之后一小时内该主机直接使用 Chrome。",
+      effect: "在 12 个需要 JavaScript 的页面上，Lightpanda 中位耗时 1.6 秒、最高 213 MiB,Chrome 为 3.6 秒、5,121 MiB。",
     },
     {
       id: "D-044",
@@ -438,7 +436,7 @@ const zh: DesignCopy = {
       title: "内部网络保持关闭",
       why: "智能体会直接传入在网上找到的 URL。重定向、iframe 或页面自身的 fetch() 可能访问到 127.0.0.1。",
       what: "浏览器的所有流量都经过带检查的本地代理，代理对每个主机只解析一次并固定。设置 RUSTSCRAPLING_PUBLIC_ONLY 后,CLI 与守护进程也只访问公网地址(D-042)。",
-      effect: "在 Obscura 和 Chrome 上，都封住了重定向、子资源和 DNS 重绑定。",
+      effect: "在浏览器中同样封住了重定向、子资源和 DNS 重绑定。",
     },
     {
       id: "D-060",
@@ -462,7 +460,6 @@ const zh: DesignCopy = {
   download: "下载 PNG",
   mediaAlt: [
     "性能图。在 195 次冷启动试验中,RustScrapling 成功率 97.4%,中位数 0.30 秒,38 MB;StealthyFetcher 为 87.2%、8.07 秒、1,512 MB。快 27 倍,轻 40 倍。",
-    "概览图。RustScrapling 吉祥物与抓取阶梯:190 次成功中 HTTP 占 140 次,Obscura 浏览器占 50 次,Chrome 通过了全部 40 次 Cloudflare 试验。",
     "对比图。在相同试验中对比上游 StealthyFetcher:两者都成功的 35 个 URL 全部更快，中位耗时快 27 倍，内存少 40 倍,CPU 少 39 倍,Cloudflare 页面快 8.5 倍，零超时，总耗时少 5.3 倍。",
   ],
 };

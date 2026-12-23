@@ -228,7 +228,7 @@ pub(crate) enum FrameHead<'a> {
 
 /// Zero-allocation byte-level CDP frame head classifier.
 ///
-/// Chromium and Obscura emit compact JSON frames starting with either `{"id":`
+/// Chromium emits compact JSON frames starting with either `{"id":`
 /// (command responses) or `{"method":"...` (events). Matching those exact
 /// prefixes handles >99.9% of traffic in O(1) without scanning large payloads
 /// or allocating.

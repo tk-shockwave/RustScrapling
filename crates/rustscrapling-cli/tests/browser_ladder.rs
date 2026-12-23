@@ -1,7 +1,6 @@
-//! One-shot commands drive Chrome directly. An Obscura that is merely present
-//! is not used without `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK=1` (#454), so it
-//! must neither fail the fetch nor show up as an engine switch in the
-//! receipt's `protocol` field.
+//! One-shot commands drive Chrome directly. A Lightpanda the deployment opted
+//! into leads only the daemon's lane (D-064), so here it must neither fail the
+//! fetch nor show up as an engine switch in the receipt's `protocol` field.
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -12,7 +11,8 @@ use serde_json::Value;
 /// A document with more visible text than the ladder's 200-character floor, so
 /// the fallback page is adopted rather than rejected as thin.
 fn article() -> String {
-    let prose = "The ladder keeps the page arriving when Obscura cannot serve it. ".repeat(10);
+    let prose =
+        "The ladder keeps the page arriving when a light browser cannot serve it. ".repeat(10);
     format!(
         "<!doctype html><html><head><title>Ladder fixture</title></head>\
          <body><main><article><h1>Ladder fixture</h1><p>{prose}</p></article></main></body></html>"
@@ -80,7 +80,7 @@ fn chrome() -> Option<PathBuf> {
 }
 
 #[test]
-fn an_installed_obscura_is_not_used_without_the_opt_in() {
+fn a_one_shot_command_uses_chrome_even_with_lightpanda_configured() {
     let Some(chrome) = chrome() else {
         eprintln!("Chrome not available; ladder fallback E2E skipped");
         return;
@@ -89,7 +89,7 @@ fn an_installed_obscura_is_not_used_without_the_opt_in() {
     let root = std::env::temp_dir().join(format!("rs-ladder-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("create the fixture directory");
     // A regular file that is not executable: using it would fail at once.
-    let stub = root.join("obscura-stub");
+    let stub = root.join("lightpanda-stub");
     std::fs::write(&stub, b"this is not an executable").expect("write the stub");
     let url = format!("http://127.0.0.1:{port}/article");
     let output = Command::new(env!("CARGO_BIN_EXE_rustscrapling"))
@@ -104,9 +104,8 @@ fn an_installed_obscura_is_not_used_without_the_opt_in() {
             "--retries",
             "1",
         ])
-        .env("RUSTSCRAPLING_OBSCURA_PATH", &stub)
+        .env("RUSTSCRAPLING_LIGHTPANDA_PATH", &stub)
         .env("RUSTSCRAPLING_CHROME_PATH", &chrome)
-        .env_remove("RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK")
         .output()
         .expect("run the CLI");
     let _ = std::fs::remove_dir_all(&root);

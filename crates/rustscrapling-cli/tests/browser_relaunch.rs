@@ -27,27 +27,36 @@ fn serve_pages() -> String {
     address
 }
 
-fn cli(args: &[&str], state: &Path, obscura: &std::ffi::OsStr) -> Output {
+fn cli(args: &[&str], state: &Path, chrome: &std::ffi::OsStr) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rustscrapling"))
         .args(args)
         .env("RUSTSCRAPLING_DAEMON_STATE_FILE", state)
-        .env("RUSTSCRAPLING_OBSCURA_PATH", obscura)
+        .env("RUSTSCRAPLING_CHROME_PATH", chrome)
         .env("NO_PROXY", "127.0.0.1,localhost")
         .output()
         .unwrap()
 }
 
+/// The kernel lists a child under the thread that spawned it.
 fn browser_children(daemon_pid: &str) -> Vec<String> {
-    let children =
-        std::fs::read_to_string(format!("/proc/{daemon_pid}/task/{daemon_pid}/children"))
-            .unwrap_or_default();
-    children.split_whitespace().map(str::to_owned).collect()
+    std::fs::read_dir(format!("/proc/{daemon_pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|thread| std::fs::read_to_string(thread.path().join("children")).ok())
+        .flat_map(|children| {
+            children
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 #[test]
 fn the_daemon_relaunches_a_browser_that_was_killed() {
-    let Some(obscura) = std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH") else {
-        eprintln!("skipped: RUSTSCRAPLING_OBSCURA_PATH is not set");
+    let Some(chrome) = std::env::var_os("RUSTSCRAPLING_CHROME_PATH") else {
+        eprintln!("skipped: RUSTSCRAPLING_CHROME_PATH is not set");
         return;
     };
     let stamp = SystemTime::now()
@@ -61,7 +70,7 @@ fn the_daemon_relaunches_a_browser_that_was_killed() {
     let state = root.join("private").join("daemon.json");
     let page = format!("http://{}/page", serve_pages());
 
-    let started = cli(&["daemon", "start", "--direct"], &state, &obscura);
+    let started = cli(&["daemon", "start", "--direct"], &state, &chrome);
     assert!(
         started.status.success(),
         "{}",
@@ -73,7 +82,7 @@ fn the_daemon_relaunches_a_browser_that_was_killed() {
     let first = cli(
         &["auto", "--tier", "browser", &page, "--format", "json"],
         &state,
-        &obscura,
+        &chrome,
     );
     assert!(
         first.status.success(),
@@ -94,14 +103,14 @@ fn the_daemon_relaunches_a_browser_that_was_killed() {
         let again = cli(
             &["auto", "--tier", "browser", &page, "--format", "json"],
             &state,
-            &obscura,
+            &chrome,
         );
         if again.status.success() {
             recovered = Some(again);
             break;
         }
     }
-    let stop = cli(&["daemon", "stop"], &state, &obscura);
+    let stop = cli(&["daemon", "stop"], &state, &chrome);
     let recovered = recovered.expect("a later browser request succeeds after the browser died");
     let document: Value = serde_json::from_slice(&recovered.stdout).unwrap();
     assert_eq!(document["tier"], "browser", "{document}");

@@ -1,4 +1,4 @@
-//! D-027: Chrome and Obscura send every request through the guard's loopback
+//! D-027: Chrome and Lightpanda send every request through the guard's loopback
 //! proxy, so an internal destination is refused wherever it comes from — a
 //! redirect the browser follows itself, an `<img>`, an `<iframe>`, a page
 //! `fetch()`, a `location=` assignment, or a name that resolves inward.
@@ -20,8 +20,6 @@
 //! successful `https://` load through the guard would need a certificate the
 //! browser trusts, which this suite deliberately does not install).
 //!
-//! - `obscura_*` is not `#[ignore]`d: it skips unless
-//!   `RUSTSCRAPLING_OBSCURA_PATH` points at Obscura (CI `linux` job).
 //! - `lightpanda_*` skips unless `RUSTSCRAPLING_LIGHTPANDA_PATH` points at a
 //!   user-installed Lightpanda (AGPL-3.0; CI does not download it).
 //! - `chrome_*` is `#[ignore]`d and runs in the Chrome jobs, which pass
@@ -29,7 +27,7 @@
 
 use rustscrapling_browser::{
     AddressPolicy, BrowserClient, BrowserGetOptions, DestinationResolver, GuardResolving,
-    LaunchOptions, LightpandaOptions, NetGuard, ObscuraOptions, SystemResolver,
+    LaunchOptions, LightpandaOptions, NetGuard, SystemResolver,
 };
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -40,16 +38,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const MARKER: &str = "net-guard-public-fixture";
-
-fn obscura_binary() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH")?);
-    assert!(
-        path.is_file(),
-        "RUSTSCRAPLING_OBSCURA_PATH={} is not a file",
-        path.display()
-    );
-    Some(path)
-}
 
 fn chrome_binary() -> Option<PathBuf> {
     ["RUSTSCRAPLING_CHROME_FOR_TESTING", "CHROME_FOR_TESTING"]
@@ -267,8 +255,7 @@ async fn serve_public(
             )),
         ),
         // `ws://` is absolute-form and `wss://` is `CONNECT`; both must be
-        // checked like any other request. Chrome only: Obscura's WebSocket
-        // support is not part of what this guard asserts (D-027).
+        // checked like any other request.
         "/cases/ws" => (
             200,
             "OK",
@@ -378,38 +365,6 @@ async fn guarded_cases(client: &BrowserClient, fixture: &Fixture) {
         fixture.matched("rebind.test", "/pixel.png"),
         "the guard did not dial the checked address for rebind.test"
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn obscura_sends_every_request_through_the_guard() {
-    let Some(path) = obscura_binary() else {
-        eprintln!("Obscura unavailable; set RUSTSCRAPLING_OBSCURA_PATH for this E2E");
-        return;
-    };
-    let fixture = Fixture::start().await;
-
-    // Control: without the guard the internal fixture is reachable, so the
-    // guarded "0 connections" assertions below are not vacuous.
-    let mut control = ObscuraOptions::new(path.clone());
-    control.allow_private_network = true;
-    let client = BrowserClient::launch_obscura(control)
-        .await
-        .unwrap_or_else(|error| panic!("launch unguarded Obscura: {error}"));
-    let _ = fetch_body(&client, &format!("http://{}/control", fixture.leak)).await;
-    let control_hits = fixture.leak_hits();
-    let _ = client.shutdown().await;
-    assert!(
-        control_hits >= 1,
-        "the unguarded browser never reached the internal fixture"
-    );
-
-    let mut options = ObscuraOptions::new(path);
-    options.net_guard = Some(fixture.guard());
-    let client = BrowserClient::launch_obscura(options)
-        .await
-        .unwrap_or_else(|error| panic!("launch guarded Obscura: {error}"));
-    guarded_cases(&client, &fixture).await;
-    let _ = client.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -9,7 +9,7 @@
 //!   configured SSO provider domains (`AuthScope`), preventing cookie leakage
 //!   across cross-domain redirects.
 //! - Sticky/direct IP HTTP transport (no proxy rotation) and dedicated auth
-//!   Chrome profile (never Obscura).
+//!   Chrome profile.
 //! - Per-session `low-load` rate limiter (default max 2 concurrent, 1000ms min
 //!   interval).
 //! - Isolated `(host, session)` tier learning distinct from anonymous `host`.
@@ -71,14 +71,14 @@ pub enum SsoAttemptOutcome {
     Expired { reason: String },
 }
 
-/// Dedicated auth browser profile backend abstraction (Chrome for Testing, never Obscura).
+/// Dedicated auth browser profile backend abstraction (Chrome for Testing).
 pub trait AuthBrowserProvider: Send + Sync {
     /// Read cookies for `domain` from the session's dedicated auth Chrome
     /// profile (modeling CDP `Storage.getCookies`).
     fn get_cookies<'a>(&'a self, session: &'a str, domain: &'a str) -> AuthCookiesFuture<'a>;
 
     /// Fetch `url` inside the session's dedicated auth Chrome profile (never
-    /// Obscura and never the user's daily browser profile).
+    /// the user's daily browser profile).
     fn fetch_authenticated<'a>(
         &'a self,
         session: &'a str,
@@ -829,7 +829,7 @@ impl Fetcher {
             }
         }
 
-        // 5. Dedicated auth Chrome profile tier (never Obscura!).
+        // 5. Dedicated auth Chrome profile tier.
         // Acquire exclusive advisory lock first (`AuthBusy` on contention).
         let _profile_lock = runtime.store().try_lock_profile(&grant.session)?;
         let browser_tier = if requested_tier == FetchTier::Headed {

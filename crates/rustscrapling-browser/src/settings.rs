@@ -1480,7 +1480,7 @@ impl BrowserPage {
     ///
     /// Each child target is paused until it has the override, then resumed;
     /// targets that are not frames (workers) are resumed unchanged. A browser
-    /// without auto-attach (Obscura) leaves the page as it was.
+    /// without auto-attach leaves the page as it was.
     async fn override_child_frames(&self, params: Value) {
         let mut events = self.connection.subscribe();
         let connection = self.connection.clone();
@@ -1556,7 +1556,7 @@ impl BrowserPage {
     /// same reason (crPage `_updateViewport`), and it tolerates a page with no
     /// window in the same way.
     ///
-    /// A CDP server that has no browser window (Obscura, the old headless
+    /// A CDP server that has no browser window (Lightpanda, the old headless
     /// shell) answers these commands with an error, and the viewport override
     /// still applies. Nothing is claimed here that a test does not check: the
     /// real-Chrome E2E reads `outerWidth`/`outerHeight` back, so a browser that
@@ -1587,7 +1587,7 @@ impl BrowserPage {
     /// The timezone the page's own JavaScript engine reports. `Runtime.evaluate`
     /// works with `Runtime.enable` still off, so the stealth path keeps its
     /// promise not to turn Runtime on here. `None` means the browser has no JS
-    /// realm yet (Obscura only creates one on navigation) or returned nothing.
+    /// realm yet (some create one only on navigation) or returned nothing.
     async fn resolved_timezone(&self) -> Result<Option<String>, BrowserError> {
         let value = self
             .raw(
@@ -1609,9 +1609,8 @@ impl BrowserPage {
             .map(str::to_owned))
     }
 
-    /// Obscura v0.2.7 accepts `Emulation.setTimezoneOverride` and does nothing
-    /// (`obscura-cdp`'s `emulation` domain falls through to `Ok({})`). Never
-    /// report success for an override the page does not observe: read the value
+    /// A CDP server may accept `Emulation.setTimezoneOverride` and do nothing.
+    /// Never report success for an override the page does not observe: read the value
     /// back and, when the names differ, prove the browser honours overrides at
     /// all before treating the difference as an alias (Chrome reports `UTC` for
     /// `Etc/UTC`).
@@ -1656,7 +1655,7 @@ impl BrowserPage {
             return Ok(());
         }
         Err(BrowserError::Protocol(format!(
-            "Emulation.setTimezoneOverride was accepted but not honoured: requested '{requested}', the page reports '{reported}'. Obscura v0.2.7 accepts the command and ignores it, so timezone_id cannot be applied"
+            "Emulation.setTimezoneOverride was accepted but not honoured: requested '{requested}', the page reports '{reported}'. This browser accepts the command and ignores it, so timezone_id cannot be applied"
         )))
     }
 

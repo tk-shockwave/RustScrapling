@@ -15,18 +15,8 @@ RustScrapling's port (`extract ... out.txt`), so extraction differences
 cannot bias the comparison.
 
 Modes:
-  static          - upstream `Fetcher.get`            vs `rustscrapling extract get`
-  browser         - upstream `StealthyFetcher.fetch`  vs `rustscrapling extract fetch`
-  browser-obscura - upstream `StealthyFetcher.fetch`  vs the same MCP executor attached
-                    to a fresh `obscura serve` (the default Rust browser). The
-                    Obscura executable comes from --obscura or
-                    RUSTSCRAPLING_OBSCURA_PATH. A refused, timed-out or
-                    thinly-rendered Obscura attempt is repeated on --chrome,
-                    mirroring `rustscrapling-fetch::BrowserLadder`; the switch
-                    is written to the raw outcome and to the summary counts
-                    (`fallback`, `obscura_only_success`), so the Obscura-only
-                    rate stays visible and a fallback is never counted as an
-                    Obscura success.
+  static  - upstream `Fetcher.get`            vs `rustscrapling extract get`
+  browser - upstream `StealthyFetcher.fetch`  vs `rustscrapling extract fetch`
 
 The order of implementations alternates per entry. Every attempt is written to
 --out (JSONL raw outcomes) and a per-category summary is printed. Exclusions
@@ -47,7 +37,6 @@ import os
 import pathlib
 import platform
 import queue
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,21 +66,11 @@ except Exception as error:
 '''
 
 
-def rust_attempt(binary: str, entry: dict, mode: str, timeout: float, chrome: str | None,
-                 obscura: str | None) -> dict:
+def rust_attempt(binary: str, entry: dict, mode: str, timeout: float, chrome: str | None) -> dict:
     """`rustscrapling extract get|fetch URL out.txt`: the upstream-equivalent
     path (MCP make_request / browser_fetch); out.txt is the whole-page
-    Convertor text, like upstream's write_content_to_file(..., '.txt').
-
-    browser-obscura runs the same MCP executor against a fresh `obscura serve`
-    attached with cdp_url, so only the browser process differs from the Chrome
-    mode (the conversion stays byte-compatible). A refused, timed-out or
-    thinly-rendered Obscura attempt is repeated on Chrome, mirroring the
-    `BrowserLadder` policy in `rustscrapling-fetch`; the switch is recorded in
-    the outcome and never counted as an Obscura success."""
+    Convertor text, like upstream's write_content_to_file(..., '.txt')."""
     url = entry["url"]
-    if mode == "browser-obscura":
-        return obscura_attempt(binary, obscura, chrome, entry, timeout)
     with tempfile.TemporaryDirectory(prefix="rs-corpus-") as directory:
         out = pathlib.Path(directory) / "page.txt"
         if mode == "static":
@@ -111,61 +90,6 @@ def rust_attempt(binary: str, entry: dict, mode: str, timeout: float, chrome: st
         receipt = json.loads(result.stdout.strip().splitlines()[-1])
         return {"status": receipt.get("status"), "final_url": receipt.get("url"),
                 "text": out.read_text(encoding="utf-8") if out.exists() else ""}
-
-
-class ObscuraServer:
-    """`obscura serve` on a loopback port, mirroring BrowserClient::launch_obscura
-    (private storage directory, kernel-assigned port, ready file)."""
-
-    def __init__(self, executable: str):
-        self.executable = executable
-        self.directory = tempfile.mkdtemp(prefix="rs-obscura-")
-        self.process: subprocess.Popen | None = None
-        self.endpoint: str | None = None
-        self.version = ""
-
-    def __enter__(self) -> "ObscuraServer":
-        storage = pathlib.Path(self.directory) / "storage"
-        storage.mkdir()
-        ready = pathlib.Path(self.directory) / "ready.json"
-        argv = [self.executable, "--stealth", "--allow-private-network", "serve",
-                "--host", "127.0.0.1", "--port", "0", "--quiet",
-                "--storage-dir", str(storage), "--ready-file", str(ready)]
-        try:
-            described = subprocess.run([self.executable, "--version"], capture_output=True,
-                                       text=True, timeout=30)
-            self.version = (described.stdout or described.stderr).strip()[:120]
-        except (OSError, subprocess.SubprocessError):
-            self.version = ""
-        self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            try:
-                payload = json.loads(ready.read_text(encoding="utf-8"))
-                port = int(payload["port"])
-                path = payload.get("websocket_path", "/devtools/browser")
-                if port and path.startswith("/devtools/browser"):
-                    self.endpoint = f"ws://127.0.0.1:{port}{path}"
-                    return self
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-            if self.process.poll() is not None:
-                break
-            time.sleep(0.1)
-        self.__exit__(None, None, None)
-        raise RuntimeError(f"Obscura did not publish a ready file (version {self.version!r})")
-
-    def __exit__(self, *_: object) -> None:
-        if self.process is not None and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=10)
-        self.process = None
-        shutil.rmtree(self.directory, ignore_errors=True)
 
 
 class McpProcess:
@@ -250,131 +174,6 @@ class McpProcess:
         self.close()
 
 
-def _mcp_error(reply: dict) -> dict | None:
-    """Translate an rmcp tools/call error result into the attempt error form."""
-    if reply.get("error") is not None:
-        return {"error": "mcp", "message": str(reply["error"])[:300]}
-    result = reply.get("result") or {}
-    if not result.get("isError"):
-        return None
-    text = ""
-    for block in result.get("content") or []:
-        if block.get("type") == "text":
-            text = block.get("text") or ""
-    try:
-        parsed = json.loads(text)["error"]
-        return {"error": parsed.get("kind"), "message": str(parsed.get("message", ""))[:300]}
-    except (ValueError, KeyError, TypeError):
-        return {"error": "mcp", "message": text[:300]}
-
-
-def obscura_attempt(binary: str, obscura: str | None, chrome: str | None, entry: dict,
-                    timeout: float) -> dict:
-    """One fetch through `rustscrapling mcp` attached to a fresh Obscura, with
-    the same browser_open/browser_fetch/close_session sequence as `extract
-    fetch` (and therefore the same Convertor preview text). When Obscura is
-    refused, times out or renders too little, Chrome is asked once through the
-    same executor and the result is kept only when it is a usable page."""
-    url = entry["url"]
-    if not obscura or not pathlib.Path(obscura).is_file():
-        return {"error": "obscura_unavailable",
-                "message": "set RUSTSCRAPLING_OBSCURA_PATH or --obscura to the Obscura executable"}
-    with ObscuraServer(obscura) as server:
-        primary = mcp_fetch(binary, url, timeout, {"cdp_url": server.endpoint, "headless": True})
-        primary_ok, _ = judge(entry, primary)
-        reason = fallback_reason(entry, primary)
-        if reason is None or not chrome or not pathlib.Path(chrome).is_file():
-            primary["primary_success"] = primary_ok
-            return primary
-        secondary = mcp_fetch(binary, url, timeout, {"executable_path": chrome, "headless": True})
-        secondary_ok, _ = judge(entry, secondary)
-        improved = secondary_ok or ("error" in primary and "error" not in secondary)
-        chosen = secondary if improved else primary
-        chosen["fallback"] = {
-            "browser": "chrome", "reason": reason, "improved": improved,
-            "primary_error": primary.get("error"), "primary_status": primary.get("status"),
-            "primary_text_chars": len(primary.get("text") or ""),
-            "fallback_status": secondary.get("status"),
-            "fallback_text_chars": len(secondary.get("text") or ""),
-            "fallback_error": secondary.get("error"),
-        }
-        chosen["primary_success"] = primary_ok
-        return chosen
-
-
-# Error kinds from the CDP path that a second engine can plausibly fix. Both
-# the legacy names and the canonical kind names the U3 acceptance layer emits
-# are listed, so a rename in the Rust side never silently drops a recovery.
-FALLBACK_ERROR_KINDS = {
-    "blocked", "source_refused",
-    "timeout", "stage_timeout",
-    "browser", "transport", "browser_unavailable", "unavailable",
-    "empty", "needs_rendering", "decode_failed",
-}
-
-
-def mcp_fetch(binary: str, url: str, timeout: float, open_args: dict) -> dict:
-    """`browser_open` + `browser_fetch` + `close_session` in one MCP process."""
-    try:
-        with McpProcess(binary, timeout + 15) as mcp:
-            mcp.initialize()
-            opened = mcp.call("browser_open", {"session_id": "g04", **open_args}, timeout=60)
-            failure = _mcp_error(opened)
-            if failure:
-                return failure
-            reply = mcp.call("browser_fetch", {
-                "session_id": "g04",
-                "url": url,
-                "extraction_type": "text",
-                "main_content_only": False,
-                "timeout": int(timeout * 1000),
-            }, timeout=timeout + 60)
-            failure = _mcp_error(reply)
-            if failure:
-                return failure
-            structured = (reply.get("result") or {}).get("structuredContent") or {}
-            chunks = structured.get("content") or []
-            text = "".join(chunk for chunk in chunks if isinstance(chunk, str))
-            try:
-                mcp.call("close_session", {"session_id": "g04"}, timeout=10)
-            except TimeoutError:
-                pass
-            return {"status": structured.get("status"), "final_url": structured.get("url"),
-                    "text": text}
-    except TimeoutError:
-        return {"error": "timeout", "message": "harness timeout"}
-    except subprocess.TimeoutExpired:
-        return {"error": "timeout", "message": "harness timeout"}
-    except (OSError, RuntimeError) as error:
-        return {"error": "obscura", "message": str(error)[:300]}
-
-
-def fallback_reason(entry: dict, outcome: dict) -> str | None:
-    """Why the Obscura result should be retried on Chrome, or None.
-
-    This is the bench-side mirror of the `BrowserLadder` decision in
-    `crates/rustscrapling-fetch`: a refused page, a retryable failure, or a
-    document thinner than a usable article. A page that already satisfies the
-    mechanical success check is never retried."""
-    if "error" in outcome:
-        kind = str(outcome.get("error") or "")
-        if kind not in FALLBACK_ERROR_KINDS:
-            return None
-        return {
-            "blocked": "blocked", "source_refused": "blocked",
-            "timeout": "timeout", "stage_timeout": "timeout",
-            "empty": "thin_content", "needs_rendering": "thin_content",
-        }.get(kind, "error")
-    if outcome.get("status") in (403, 429):
-        return "blocked"
-    if judge(entry, outcome)[0]:
-        return None
-    text = outcome.get("text") or ""
-    if len(text) < max(entry.get("min_text_chars", 0), 200):
-        return "thin_content"
-    return None
-
-
 def upstream_attempt(python: str, upstream: str, mode: str, url: str, timeout: float) -> dict:
     result = subprocess.run([python, "-I", "-c", UPSTREAM, upstream, mode, url, str(timeout)],
                             capture_output=True, text=True, timeout=timeout + 90)
@@ -400,16 +199,11 @@ def judge(entry: dict, outcome: dict) -> tuple[bool, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--corpus", type=pathlib.Path, default=ROOT / "bench/corpus.toml")
-    parser.add_argument("--mode", choices=["static", "browser", "browser-obscura"], required=True)
-    parser.add_argument("--obscura", default=os.environ.get("RUSTSCRAPLING_OBSCURA_PATH"),
-                        help="Obscura executable for --mode browser-obscura "
-                             "(default: RUSTSCRAPLING_OBSCURA_PATH)")
+    parser.add_argument("--mode", choices=["static", "browser"], required=True)
     parser.add_argument("--rust", required=True)
     parser.add_argument("--upstream", required=True)
     parser.add_argument("--upstream-python", required=True)
-    parser.add_argument("--chrome",
-                        help="Chrome/Chromium executable; for --mode browser-obscura it is "
-                             "the fallback engine after a refused, timed-out or thin Obscura page")
+    parser.add_argument("--chrome", help="Chrome/Chromium executable for --mode browser")
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("--include-restricted", action="store_true")
     parser.add_argument("--category", action="append", help="limit to these categories")
@@ -425,23 +219,9 @@ def main() -> int:
         "upstream_sha": subprocess.run(["git", "rev-parse", "HEAD"], cwd=upstream, capture_output=True, text=True).stdout.strip(),
         "platform": platform.platform(), "mode": args.mode, "corpus": str(args.corpus),
         "corpus_entries": len(entries),
-        "browser": {"static": None, "browser": "chrome",
-                    "browser-obscura": "obscura"}[args.mode],
-        "fallback": "chrome" if args.mode == "browser-obscura" else None,
+        "browser": {"static": None, "browser": "chrome"}[args.mode],
         "proxy_env": any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")),
     }
-    if args.mode == "browser-obscura" and not (args.chrome and pathlib.Path(args.chrome).is_file()):
-        # The ladder is part of the measured configuration; without a Chrome
-        # the Obscura result is reported alone, so say so in the meta.
-        meta["fallback"] = None
-    if args.mode == "browser-obscura":
-        executable = str(args.obscura or "obscura")
-        try:
-            version = subprocess.run([executable, "--version"], capture_output=True,
-                                     text=True, timeout=30)
-            meta["obscura_version"] = (version.stdout or version.stderr).strip()[:120]
-        except (OSError, subprocess.SubprocessError):
-            meta["obscura_version"] = "unavailable"
     out = args.out.open("w")
     out.write(json.dumps(meta) + "\n")
     stats: dict[str, dict[str, dict[str, int]]] = {}
@@ -459,8 +239,7 @@ def main() -> int:
             started = time.perf_counter()
             try:
                 if implementation == "rust":
-                    outcome = rust_attempt(rust, entry, args.mode, timeout,
-                                           args.chrome, args.obscura)
+                    outcome = rust_attempt(rust, entry, args.mode, timeout, args.chrome)
                 else:
                     outcome = upstream_attempt(args.upstream_python, upstream, args.mode, entry["url"], timeout)
             except subprocess.TimeoutExpired:
@@ -472,18 +251,12 @@ def main() -> int:
             row["attempted"] += 1
             row["success"] += ok
             row["timeout"] += outcome.get("error") == "timeout"
-            if args.mode == "browser-obscura" and implementation == "rust":
-                # A ladder fallback is counted separately so the Obscura-only
-                # rate stays visible next to the Chrome-assisted one.
-                row["obscura_only_success"] = row.get("obscura_only_success", 0) + int(
-                    outcome.get("primary_success", ok))
-                row["fallback"] = row.get("fallback", 0) + int(bool(outcome.get("fallback")))
             out.write(json.dumps({
                 "kind": "attempt", "id": entry["id"], "category": entry["category"], "url": entry["url"],
                 "implementation": implementation, "success": ok, "reason": reason, "seconds": seconds,
                 "status": outcome.get("status"), "final_url": outcome.get("final_url"),
                 "text_chars": len(outcome.get("text") or ""), "error": outcome.get("error"),
-                "message": outcome.get("message"), "fallback": outcome.get("fallback"),
+                "message": outcome.get("message"),
             }, ensure_ascii=False) + "\n")
             out.flush()
             time.sleep(args.delay)
@@ -495,8 +268,7 @@ def main() -> int:
             attempts.setdefault(row["id"], {})[row["implementation"]] = row
     disagreements = [
         {"id": key, "url": pair["rust"]["url"],
-         "rust": {k: pair["rust"].get(k) for k in ("success", "reason", "status", "text_chars",
-                                                    "message", "fallback")},
+         "rust": {k: pair["rust"].get(k) for k in ("success", "reason", "status", "text_chars", "message")},
          "upstream": {k: pair["upstream"].get(k) for k in ("success", "reason", "status", "text_chars", "message")}}
         for key, pair in attempts.items()
         if len(pair) == 2 and pair["rust"]["success"] != pair["upstream"]["success"]
@@ -504,10 +276,6 @@ def main() -> int:
     total = {impl: {"attempted": sum(c[impl]["attempted"] for c in stats.values() if impl in c),
                     "success": sum(c[impl]["success"] for c in stats.values() if impl in c)}
              for impl in ("rust", "upstream")}
-    for extra in ("obscura_only_success", "fallback"):
-        values = [c["rust"].get(extra, 0) for c in stats.values() if "rust" in c]
-        if any(values):
-            total["rust"][extra] = sum(values)
     summary = {"meta": meta, "skipped_by_policy": skipped, "by_category": stats, "total": total,
                "disagreements": disagreements,
                "success_rate": {impl: round(v["success"] / v["attempted"], 4) if v["attempted"] else None

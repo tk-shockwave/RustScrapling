@@ -165,7 +165,7 @@ pub const UPSTREAM_MAX_TOTAL_BODY_BYTES: usize = 20 * 1024 * 1024;
 pub(crate) const MAX_NETWORK_BODY_BYTES: usize = UPSTREAM_MAX_BODY_BYTES;
 pub(crate) const MAX_NETWORK_TOTAL_BODY_BYTES: usize = UPSTREAM_MAX_TOTAL_BODY_BYTES;
 /// Document responses kept outside the bounded ring, so a burst of
-/// sub-resource events (Obscura reports them all at once after load) cannot
+/// sub-resource events (some CDP servers report them all at once after load) cannot
 /// evict the navigation's own status and headers.
 pub(crate) const MAX_DOCUMENT_RECORDS: usize = 16;
 /// Maximum uncaught JS exceptions kept per navigation (`Runtime.exceptionThrown`).

@@ -57,7 +57,6 @@ fn run_cli(args: &[&str]) -> std::process::Output {
             "/nonexistent/issue127/daemon.json",
         )
         .env_remove("RUSTSCRAPLING_CHROME_PATH")
-        .env_remove("RUSTSCRAPLING_OBSCURA_PATH")
         .output()
         .expect("run rustscrapling")
 }

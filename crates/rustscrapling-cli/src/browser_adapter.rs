@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use futures_util::future::{BoxFuture, FutureExt, Shared};
 use rustscrapling_browser::{
-    BrowserClient, BrowserGetOptions, InitScript, LaunchOptions, LightpandaOptions, ObscuraOptions,
-    PageWait, PreExtractOptions, WafChallengeVendor, WafSolveStrategy,
+    BrowserClient, BrowserGetOptions, InitScript, LaunchOptions, LightpandaOptions, PageWait,
+    PreExtractOptions, WafChallengeVendor, WafSolveStrategy,
 };
 use rustscrapling_fetch::{classify_waf, clearance::is_clearance_cookie, Clearance, WafVendor};
 use rustscrapling_fetch::{
@@ -22,8 +23,6 @@ use tokio::sync::Mutex;
 enum BrowserSource {
     /// An externally managed browser; the caller owns its lifetime.
     Endpoint(String),
-    /// `obscura serve`, launched and stopped by this process.
-    Obscura(PathBuf),
     /// A user-installed `lightpanda serve`, launched and stopped by this process.
     Lightpanda(PathBuf),
     /// Chrome/Chromium with a private temporary profile.
@@ -35,7 +34,6 @@ impl BrowserSource {
     fn label(&self) -> &'static str {
         match self {
             Self::Endpoint(_) => "cdp",
-            Self::Obscura(_) => "obscura",
             Self::Lightpanda(_) => "lightpanda",
             Self::Chrome(_) => "chrome",
         }
@@ -51,26 +49,16 @@ struct Lane {
     fallback: Option<BrowserSource>,
 }
 
-/// Explicit choices win in the order `--cdp-url`, `--obscura-path`,
-/// `--chrome-path`, and are used alone: a caller who names an engine gets that
-/// engine. Without one, a Lightpanda the deployment opted into
-/// (`RUSTSCRAPLING_LIGHTPANDA_PATH`) comes first, with Chrome behind it.
-/// Otherwise Obscura (`RUSTSCRAPLING_OBSCURA_PATH`, the installed
-/// one or `PATH`) is preferred over a discovered Chrome/Chromium, which stays
-/// as the fallback
-/// browser behind [`BrowserLadder`] so a refused or unstartable Obscura page
-/// still arrives.
-fn lane_sources(
-    chrome_path: Option<PathBuf>,
-    obscura_path: Option<PathBuf>,
-    endpoint: Option<String>,
-) -> Option<Lane> {
+/// Explicit choices win in the order `--cdp-url`, `--chrome-path`, and are used
+/// alone: a caller who names an engine gets that engine. Without one, a
+/// Lightpanda the deployment opted into (`RUSTSCRAPLING_LIGHTPANDA_PATH`) comes
+/// first, with Chrome behind it in a [`BrowserLadder`]. Otherwise Chrome is
+/// used alone.
+fn lane_sources(chrome_path: Option<PathBuf>, endpoint: Option<String>) -> Option<Lane> {
     lane_for(
         chrome_path,
-        obscura_path,
         endpoint,
         rustscrapling_browser::installed::discover_lightpanda_binary(None, false),
-        rustscrapling_browser::installed::obscura_executable(),
         chrome_executable(),
     )
 }
@@ -79,21 +67,13 @@ fn lane_sources(
 /// policy is testable without touching the deployment.
 fn lane_for(
     chrome_path: Option<PathBuf>,
-    obscura_path: Option<PathBuf>,
     endpoint: Option<String>,
     lightpanda: Option<PathBuf>,
-    obscura: Option<PathBuf>,
     chrome: Option<PathBuf>,
 ) -> Option<Lane> {
     if let Some(url) = endpoint {
         return Some(Lane {
             primary: BrowserSource::Endpoint(url),
-            fallback: None,
-        });
-    }
-    if let Some(path) = obscura_path {
-        return Some(Lane {
-            primary: BrowserSource::Obscura(path),
             fallback: None,
         });
     }
@@ -109,21 +89,10 @@ fn lane_for(
             fallback: chrome.map(BrowserSource::Chrome),
         });
     }
-    match (obscura, chrome) {
-        (Some(primary), Some(fallback)) => Some(Lane {
-            primary: BrowserSource::Obscura(primary),
-            fallback: Some(BrowserSource::Chrome(fallback)),
-        }),
-        (Some(primary), None) => Some(Lane {
-            primary: BrowserSource::Obscura(primary),
-            fallback: None,
-        }),
-        (None, Some(primary)) => Some(Lane {
-            primary: BrowserSource::Chrome(primary),
-            fallback: None,
-        }),
-        (None, None) => None,
-    }
+    chrome.map(|path| Lane {
+        primary: BrowserSource::Chrome(path),
+        fallback: None,
+    })
 }
 
 /// The browser backends one CLI command uses, in the order they are tried.
@@ -134,7 +103,6 @@ fn lane_for(
 #[derive(Clone, Default)]
 pub struct BrowserLaneOptions {
     pub chrome_path: Option<PathBuf>,
-    pub obscura_path: Option<PathBuf>,
     pub endpoint: Option<String>,
     pub proxy: Option<String>,
     pub init_script: Option<InitScript>,
@@ -143,9 +111,7 @@ pub struct BrowserLaneOptions {
     pub pre_extract: PreExtractOptions,
     pub limitbreak: Option<Arc<LimitBreakRuntime>>,
     pub fingerprint: Option<rustscrapling_fetch::FingerprintProfile>,
-    pub explicit_timezone: bool,
-    /// When true, do not attempt on-demand Obscura binary auto-installation
-    /// if no browser is already installed (e.g. fast multi-URL `rscr research`).
+    /// When true, do not install Chrome on demand if no browser is already installed (e.g. fast multi-URL `rscr research`).
     pub disable_auto_install: bool,
 }
 
@@ -158,13 +124,12 @@ struct CdpBackendOptions {
     pre_extract: PreExtractOptions,
     limitbreak: Option<Arc<LimitBreakRuntime>>,
     fingerprint: Option<rustscrapling_fetch::FingerprintProfile>,
-    explicit_timezone: bool,
 }
 
 pub struct BrowserLane {
     backend: Arc<dyn BrowserBackend>,
     launched: Vec<Arc<CdpBackend>>,
-    lazy_obscura: Option<Arc<AutoInstallObscuraBackend>>,
+    installing: Option<Arc<AutoInstallChromeBackend>>,
     reaper_task: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
 }
 
@@ -175,14 +140,12 @@ impl BrowserLane {
     /// page either engine opens runs it before the page's own scripts.
     pub fn open(
         chrome_path: Option<PathBuf>,
-        obscura_path: Option<PathBuf>,
         endpoint: Option<String>,
         proxy: Option<String>,
         init_script: Option<InitScript>,
     ) -> Option<Arc<Self>> {
         Self::open_with_wait(
             chrome_path,
-            obscura_path,
             endpoint,
             proxy,
             init_script,
@@ -194,7 +157,6 @@ impl BrowserLane {
     /// `--wait`, `--wait-selector`) applied to every page either engine reads.
     pub fn open_with_wait(
         chrome_path: Option<PathBuf>,
-        obscura_path: Option<PathBuf>,
         endpoint: Option<String>,
         proxy: Option<String>,
         init_script: Option<InitScript>,
@@ -202,7 +164,6 @@ impl BrowserLane {
     ) -> Option<Arc<Self>> {
         Self::open_configured(BrowserLaneOptions {
             chrome_path,
-            obscura_path,
             endpoint,
             proxy,
             init_script,
@@ -214,9 +175,6 @@ impl BrowserLane {
 
     /// Build the configured browsers from a structured [`BrowserLaneOptions`] record.
     pub fn open_configured(options: BrowserLaneOptions) -> Option<Arc<Self>> {
-        let explicit_engine = options.chrome_path.is_some()
-            || options.obscura_path.is_some()
-            || options.endpoint.is_some();
         let backend_opts = CdpBackendOptions {
             proxy: options.proxy,
             init_script: options.init_script,
@@ -225,19 +183,14 @@ impl BrowserLane {
             pre_extract: options.pre_extract,
             limitbreak: options.limitbreak,
             fingerprint: options.fingerprint,
-            explicit_timezone: options.explicit_timezone,
         };
-        let Some(lane) = lane_sources(options.chrome_path, options.obscura_path, options.endpoint)
-        else {
-            if !explicit_engine
-                && !options.disable_auto_install
-                && crate::install::obscura_auto_install_allowed()
-            {
-                let lazy = Arc::new(AutoInstallObscuraBackend::new(backend_opts));
+        let Some(lane) = lane_sources(options.chrome_path, options.endpoint) else {
+            if !options.disable_auto_install && crate::install::auto_install_allowed() {
+                let installing = Arc::new(AutoInstallChromeBackend::new(backend_opts));
                 return Some(Arc::new(Self {
-                    backend: Arc::clone(&lazy) as Arc<dyn BrowserBackend>,
+                    backend: Arc::clone(&installing) as Arc<dyn BrowserBackend>,
                     launched: Vec::new(),
-                    lazy_obscura: Some(lazy),
+                    installing: Some(installing),
                     reaper_task: std::sync::Mutex::new(None),
                 }));
             }
@@ -250,18 +203,14 @@ impl BrowserLane {
             Some(source) => {
                 let fallback = CdpBackend::with_options(source.clone(), pool_size(), backend_opts);
                 launched.push(Arc::clone(&fallback));
-                let ladder = match lane.primary {
-                    BrowserSource::Lightpanda(_) => BrowserLadder::with_light_primary,
-                    _ => BrowserLadder::with_fallback,
-                };
-                ladder(primary, lane.primary.label(), fallback, source.label())
+                BrowserLadder::new(primary, lane.primary.label(), fallback, source.label())
             }
             None => primary,
         };
         Some(Arc::new(Self {
             backend,
             launched,
-            lazy_obscura: None,
+            installing: None,
             reaper_task: std::sync::Mutex::new(None),
         }))
     }
@@ -343,8 +292,8 @@ impl BrowserLane {
         for backend in &self.launched {
             backend.shutdown().await;
         }
-        if let Some(lazy) = &self.lazy_obscura {
-            lazy.shutdown().await;
+        if let Some(installing) = &self.installing {
+            installing.shutdown().await;
         }
     }
 }
@@ -367,10 +316,6 @@ pub struct CdpBackend {
     limitbreak: Option<Arc<LimitBreakRuntime>>,
     /// Resolved geo-locale fingerprint aligned with the HTTP tier (#137).
     fingerprint: Option<rustscrapling_fetch::FingerprintProfile>,
-    /// True when the caller explicitly requested `--timezone` (so engines that
-    /// cannot honour `Emulation.setTimezoneOverride`, like Obscura v0.2.7,
-    /// report the error honestly rather than silently skipping it).
-    explicit_timezone: bool,
     /// Headless browsers, each with its own process, guard and serialized
     /// default page; requests run in parallel across them (#41). They are
     /// launched only when that many requests overlap.
@@ -461,7 +406,6 @@ impl CdpBackend {
         init_script: Option<InitScript>,
         wait: PageWait,
         fingerprint: Option<rustscrapling_fetch::FingerprintProfile>,
-        explicit_timezone: bool,
         size: usize,
     ) -> Arc<Self> {
         Self::with_options(
@@ -472,7 +416,6 @@ impl CdpBackend {
                 init_script,
                 wait,
                 fingerprint,
-                explicit_timezone,
                 ..CdpBackendOptions::default()
             },
         )
@@ -491,7 +434,6 @@ impl CdpBackend {
             pre_extract: options.pre_extract,
             limitbreak: options.limitbreak,
             fingerprint: options.fingerprint,
-            explicit_timezone: options.explicit_timezone,
             headless: (0..size)
                 .map(|_| Mutex::new(BrowserSlot::empty()))
                 .collect(),
@@ -746,20 +688,6 @@ impl CdpBackend {
                 BrowserSource::Endpoint(url) => BrowserClient::connect(url)
                     .await
                     .map(|client| client.with_init_script(self.init_script.clone())),
-                BrowserSource::Obscura(path) => {
-                    if headed {
-                        // Obscura has no visible window; a second launch would
-                        // only repeat the headless attempt.
-                        return Err(failed("Obscura has no headed mode"));
-                    }
-                    let mut launch = ObscuraOptions::new(path);
-                    launch.proxy = self.proxy.clone();
-                    launch.init_script = self.init_script.clone();
-                    if self.public_only {
-                        launch.net_guard = Some(public_net_guard());
-                    }
-                    BrowserClient::launch_obscura(launch).await
-                }
                 BrowserSource::Lightpanda(path) => {
                     if headed {
                         return Err(failed("Lightpanda has no headed mode")
@@ -835,13 +763,12 @@ fn idle_duration(ms: &std::sync::atomic::AtomicU64) -> Option<std::time::Duratio
 }
 
 /// Per-engine idle timeout (ms) before closing an unused browser (#109).
-/// Supports `RUSTSCRAPLING_CHROME_IDLE_SECS` / `RUSTSCRAPLING_OBSCURA_IDLE_SECS`
+/// Supports `RUSTSCRAPLING_CHROME_IDLE_SECS` / `RUSTSCRAPLING_LIGHTPANDA_IDLE_SECS`
 /// falling back to `RUSTSCRAPLING_BROWSER_IDLE_SECS` (0 disables idle reaping),
 /// then to `default_secs`.
 fn idle_timeout_ms_for(source: &BrowserSource, default_secs: u64) -> u64 {
     let specific_key = match source {
         BrowserSource::Chrome(_) => Some("RUSTSCRAPLING_CHROME_IDLE_SECS"),
-        BrowserSource::Obscura(_) => Some("RUSTSCRAPLING_OBSCURA_IDLE_SECS"),
         BrowserSource::Lightpanda(_) => Some("RUSTSCRAPLING_LIGHTPANDA_IDLE_SECS"),
         BrowserSource::Endpoint(_) => None,
     };
@@ -859,8 +786,8 @@ fn idle_timeout_ms_for(source: &BrowserSource, default_secs: u64) -> u64 {
         .saturating_mul(1000)
 }
 
-/// Memory of a process and all its descendants (Chrome's renderers, Obscura's
-/// workers), in bytes. Linux only; elsewhere nothing is recycled.
+/// Memory of a process and all its descendants (Chrome's renderers),
+/// in bytes. Linux only; elsewhere nothing is recycled.
 fn process_tree_rss(root: u32) -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -958,7 +885,7 @@ fn failed(message: &str) -> FetchError {
     FetchError::new(
         FetchErrorKind::Browser,
         message,
-        "Check --obscura-path, --chrome-path, --cdp-url, proxy, and browser permissions",
+        "Check --chrome-path, --cdp-url, proxy, and browser permissions",
     )
 }
 
@@ -981,27 +908,6 @@ impl CdpBackend {
     ) -> BrowserGetOptions {
         let settings = match self.source {
             BrowserSource::Endpoint(_) => None,
-            BrowserSource::Obscura(_) => {
-                let (locale, accept_language, timezone_id) = match &self.fingerprint {
-                    Some(fp) => (
-                        Some(fp.locale.clone()),
-                        Some(fp.accept_language.clone()),
-                        // Obscura v0.2.7 ignores Emulation.setTimezoneOverride;
-                        // only forward timezone_id when explicitly requested so
-                        // auto-derived timezones do not fail Obscura launches.
-                        self.explicit_timezone.then(|| fp.timezone.clone()),
-                    ),
-                    None => (None, None, None),
-                };
-                Some(rustscrapling_browser::PageSettings {
-                    headless: !headed,
-                    viewport: Some((1920, 1080)),
-                    locale,
-                    timezone_id,
-                    accept_language,
-                    ..Default::default()
-                })
-            }
             // Same page settings as Chrome, except the headless agent rename:
             // Lightpanda keeps its own name in the User-Agent.
             BrowserSource::Chrome(_) | BrowserSource::Lightpanda(_) => {
@@ -1075,11 +981,9 @@ impl CdpBackend {
         let options = self.get_options_for_url(Some(url), headed, timeout);
         let solve_budget_ms = (timeout.as_secs_f64() * 1000.0).max(1.0);
         let fetched = match self.source {
-            // Obscura and Lightpanda cannot clear WAF challenges; the page goes
-            // back as it is, and the ladder routes WAF challenges to Chrome.
-            BrowserSource::Obscura(_) | BrowserSource::Lightpanda(_) => {
-                client.get(url, options).await
-            }
+            // Lightpanda cannot clear WAF challenges; the page goes back as
+            // it is, and the ladder routes WAF challenges to Chrome.
+            BrowserSource::Lightpanda(_) => client.get(url, options).await,
             // Chrome runs the per-vendor WAF strategy on the same navigation
             // (D-041, D-061).
             BrowserSource::Chrome(_) | BrowserSource::Endpoint(_) => match waf_vendor {
@@ -1104,9 +1008,7 @@ impl CdpBackend {
                 if let Some(retry_url) = canonical_redirect_retry_url(url) {
                     let retry_options = self.get_options_for_url(Some(&retry_url), headed, timeout);
                     match self.source {
-                        BrowserSource::Obscura(_) | BrowserSource::Lightpanda(_) => {
-                            client.get(&retry_url, retry_options).await
-                        }
+                        BrowserSource::Lightpanda(_) => client.get(&retry_url, retry_options).await,
                         BrowserSource::Chrome(_) | BrowserSource::Endpoint(_) => match waf_vendor {
                             Some(vendor) => {
                                 let (browser_vendor, strategy) = browser_waf_config(vendor);
@@ -1165,7 +1067,7 @@ impl CdpBackend {
         // is the user's own: nothing is taken from it.
         let clearance = if matches!(
             self.source,
-            BrowserSource::Chrome(_) | BrowserSource::Obscura(_) | BrowserSource::Lightpanda(_)
+            BrowserSource::Chrome(_) | BrowserSource::Lightpanda(_)
         ) && response.blocked.is_none()
             && (200..300).contains(&status)
         {
@@ -1363,67 +1265,83 @@ impl BrowserBackend for CdpBackend {
     }
 }
 
-/// Lazy browser backend that auto-installs Obscura on first browser-tier use
-type CachedObscuraBackend = Option<Result<Arc<CdpBackend>, (String, &'static str)>>;
+type ChromeInstall = Shared<BoxFuture<'static, Result<PathBuf, (String, &'static str)>>>;
 
-/// when permitted by policy (Issue #379). Never auto-installs Chrome for Testing.
-struct AutoInstallObscuraBackend {
+/// Installs Chrome for Testing the first time a page needs a browser on a
+/// machine that has none (#379), then fetches with it.
+struct AutoInstallChromeBackend {
     options: CdpBackendOptions,
-    inner: Mutex<CachedObscuraBackend>,
+    /// One installation per process, in its own task: a fetch that runs out of
+    /// time must not abandon the download every later fetch needs. A failure is
+    /// kept, so it is reported again instead of retried on every page.
+    install: std::sync::Mutex<Option<ChromeInstall>>,
+    backend: tokio::sync::OnceCell<Arc<CdpBackend>>,
 }
 
-impl AutoInstallObscuraBackend {
+impl AutoInstallChromeBackend {
     fn new(options: CdpBackendOptions) -> Self {
         Self {
             options,
-            inner: Mutex::new(None),
+            install: std::sync::Mutex::new(None),
+            backend: tokio::sync::OnceCell::new(),
         }
+    }
+
+    fn installation(&self) -> ChromeInstall {
+        self.install
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert_with(|| {
+                let task = tokio::spawn(crate::install::auto_install_chrome());
+                async move {
+                    task.await.unwrap_or_else(|error| {
+                        Err((
+                            format!("the Chrome installation stopped: {error}"),
+                            "Run `rustscrapling install`",
+                        ))
+                    })
+                }
+                .boxed()
+                .shared()
+            })
+            .clone()
     }
 
     async fn ensure_backend(&self) -> Result<Arc<CdpBackend>, FetchError> {
-        let mut guard = self.inner.lock().await;
-        if let Some(existing) = guard.as_ref() {
-            return match existing {
-                Ok(backend) => Ok(Arc::clone(backend)),
-                Err((msg, hint)) => Err(FetchError::new(
-                    FetchErrorKind::BrowserUnavailable,
-                    msg.clone(),
-                    *hint,
-                )),
-            };
-        }
-        let executable = match rustscrapling_browser::installed::obscura_executable() {
-            Some(exe) => exe,
-            None => match crate::install::auto_install_obscura().await {
-                Ok(exe) => exe,
-                Err((msg, hint)) => {
-                    *guard = Some(Err((msg.clone(), hint)));
-                    return Err(FetchError::new(
-                        FetchErrorKind::BrowserUnavailable,
-                        msg,
-                        hint,
-                    ));
-                }
-            },
-        };
-        let backend = CdpBackend::with_options(
-            BrowserSource::Obscura(executable),
-            pool_size(),
-            self.options.clone(),
-        );
-        *guard = Some(Ok(Arc::clone(&backend)));
-        Ok(backend)
+        self.backend
+            .get_or_try_init(|| async {
+                let executable = self.installation().await.map_err(|(message, hint)| {
+                    FetchError::new(FetchErrorKind::BrowserUnavailable, message, hint)
+                })?;
+                Ok(CdpBackend::with_options(
+                    BrowserSource::Chrome(executable),
+                    pool_size(),
+                    self.options.clone(),
+                ))
+            })
+            .await
+            .cloned()
     }
 
     async fn shutdown(&self) {
-        let mut guard = self.inner.lock().await;
-        if let Some(Ok(backend)) = guard.take() {
+        let install = self
+            .install
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(install) = install {
+            if install.peek().is_none() {
+                eprintln!("Finishing the Chrome installation so the next command can use it");
+            }
+            let _ = install.await;
+        }
+        if let Some(backend) = self.backend.get() {
             backend.shutdown().await;
         }
     }
 }
 
-impl BrowserBackend for AutoInstallObscuraBackend {
+impl BrowserBackend for AutoInstallChromeBackend {
     fn fetch<'a>(&'a self, url: &'a str, headed: bool) -> BrowserFuture<'a> {
         Box::pin(async move { self.ensure_backend().await?.fetch(url, headed).await })
     }
@@ -1590,7 +1508,7 @@ pub(crate) fn redirect_loop_error(url: &str) -> FetchError {
 }
 
 /// Classify a CDP error, inspecting the last observed document response when
-/// Obscura/CDP disconnects or errors mid-response during a WAF challenge (#149).
+/// the browser disconnects or errors mid-response during a WAF challenge (#149).
 async fn classify_cdp_error(
     client: &BrowserClient,
     url: &str,

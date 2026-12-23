@@ -269,8 +269,7 @@ mod proxy_launch_tests {
 #[cfg(test)]
 mod destination_policy_tests {
     use super::{
-        browser_session_settings, challenge_reason, ladder_page_reason, resolve_browser_plan,
-        BrowserSource, CallLimits, FallbackReason, Fetched, InternalAddressPolicy, NetworkPolicy,
+        browser_session_settings, BrowserSource, CallLimits, InternalAddressPolicy, NetworkPolicy,
         RuntimeBackend,
     };
     use rustscrapling_browser::AddressPolicy;
@@ -370,9 +369,9 @@ mod destination_policy_tests {
             allowed_internal_hosts: Vec::new(),
         });
         let args = json!({"cdp_url": "ws://127.0.0.1:9222/devtools/browser/abc"});
-        let plan = exposed.browser_plan(args.as_object().unwrap()).unwrap();
+        let source = exposed.browser_source(args.as_object().unwrap()).unwrap();
         let error = exposed
-            .launch_browser(args.as_object().unwrap(), &plan.primary, None)
+            .launch_browser(args.as_object().unwrap(), &source, None)
             .await
             .err()
             .expect("cdp_url is not guardable");
@@ -380,92 +379,22 @@ mod destination_policy_tests {
         assert!(error.message.contains("cdp_url"), "{error:?}");
     }
 
-    /// The default engine order: an explicit choice is used alone, and the
-    /// default is Obscura with Chrome behind it (G-04's default lane).
     #[test]
-    fn the_browser_plan_follows_the_pinned_or_default_lane() {
-        let chrome = PathBuf::from("/chrome");
-        let obscura = PathBuf::from("/obscura");
-        for pinned in [
-            BrowserSource::Endpoint("ws://127.0.0.1:9222/devtools/browser/x".into()),
-            BrowserSource::Chrome(chrome.clone()),
-        ] {
-            let plan = resolve_browser_plan(
-                Some(pinned),
-                false,
-                Some(obscura.clone()),
-                Some(chrome.clone()),
-            )
-            .expect("a pinned engine is a plan");
-            assert!(plan.fallback.is_none());
-        }
-        let plan = resolve_browser_plan(None, false, Some(obscura.clone()), Some(chrome.clone()))
-            .expect("both engines are installed");
-        assert_eq!(plan.primary, BrowserSource::Obscura(obscura.clone()));
-        assert_eq!(plan.fallback, Some(BrowserSource::Chrome(chrome.clone())));
-        assert_eq!(plan.fallback_label(), "chrome");
-        assert_eq!(plan.primary.label(), "obscura");
-        // Obscura is always headless, so a visible window starts Chrome.
-        let headed = resolve_browser_plan(None, true, Some(obscura.clone()), Some(chrome.clone()))
-            .expect("Chrome can be visible");
-        assert_eq!(headed.primary, BrowserSource::Chrome(chrome.clone()));
-        assert!(headed.fallback.is_none());
-        // A Chromium launch switch is a Chrome capability too: DoH starts
-        // Chrome directly instead of launching an engine that cannot honour it.
-        let doh = resolve_browser_plan(None, true, Some(obscura), Some(chrome.clone()))
-            .expect("Chrome can route DNS through DoH");
-        assert_eq!(doh.primary, BrowserSource::Chrome(chrome));
-        assert!(doh.fallback.is_none());
-        let missing = resolve_browser_plan(None, false, None, None);
-        assert_eq!(
-            missing.err().map(|error| error.kind).as_deref(),
-            Some("browser_unavailable")
-        );
-    }
-
-    /// A Cloudflare challenge is exactly what the ladder retries on the
-    /// fallback engine; a thin page or a usable article is never retried.
-    #[test]
-    fn a_session_capture_uses_the_ladder_retry_policy() {
-        let capture = |body: &str, status: Option<u16>| Fetched {
-            body: body.to_owned(),
-            final_url: "http://127.0.0.1:9/page".into(),
-            status,
-            network: Vec::new(),
+    fn an_explicit_browser_is_used_as_given() {
+        let backend = RuntimeBackend::new();
+        let source = |args: serde_json::Value| {
+            backend
+                .browser_source(args.as_object().unwrap())
+                .expect("an explicit engine")
         };
-        let challenge = capture(
-            "<html><head><title>Just a moment...</title></head>\
-             <body><script>window._cf_chl_opt={};</script></body></html>",
-            Some(403),
+        let endpoint = "ws://127.0.0.1:9222/devtools/browser/x";
+        assert_eq!(
+            source(json!({"cdp_url": endpoint, "executable_path": "/chrome"})),
+            BrowserSource::Endpoint(endpoint.into())
         );
         assert_eq!(
-            challenge_reason(&challenge),
-            Some(FallbackReason::Blocked),
-            "the MCP challenge check and the ladder must agree"
-        );
-        assert_eq!(
-            ladder_page_reason(challenge.status.unwrap_or(0), challenge.body.as_bytes()),
-            Some(FallbackReason::Blocked)
-        );
-        let shell = capture(
-            "<html><body><div id=app></div><script src=/app.js></script></body></html>",
-            Some(200),
-        );
-        assert_eq!(challenge_reason(&shell), None);
-        // A thin page stays on the primary: Chrome is for Cloudflare (D-041).
-        assert_eq!(
-            ladder_page_reason(shell.status.unwrap_or(0), shell.body.as_bytes()),
-            None
-        );
-        let prose = "This article explains how a crawler resolves links. ".repeat(20);
-        let article = capture(
-            &format!("<html><body><article>{prose}</article></body></html>"),
-            Some(200),
-        );
-        assert_eq!(challenge_reason(&article), None);
-        assert_eq!(
-            ladder_page_reason(article.status.unwrap_or(0), article.body.as_bytes()),
-            None
+            source(json!({"executable_path": "/chrome"})),
+            BrowserSource::Chrome(PathBuf::from("/chrome"))
         );
     }
 
@@ -509,21 +438,6 @@ mod destination_policy_tests {
         assert_eq!(settings["locale"], json!("de-DE"));
         assert_eq!(settings["headless"], json!(false));
         assert!(settings.get("cdp_url").is_none());
-    }
-
-    /// D-034: Obscura takes `obscura serve` options, not Chromium switches, so
-    /// the DoH launch flag is refused by name instead of being dropped.
-    #[tokio::test]
-    async fn obscura_refuses_the_doh_switch_by_name() {
-        let backend = RuntimeBackend::new().with_dns_over_https(true);
-        let args = json!({}).as_object().unwrap().clone();
-        let error = backend
-            .launch_obscura(&args, &PathBuf::from("/obscura"), None)
-            .await
-            .err()
-            .expect("Obscura cannot route DNS through DoH");
-        assert_eq!(error.kind, "unsupported_option");
-        assert!(error.message.contains("--dns-over-https"), "{error:?}");
     }
 
     /// D-024: an exposed server caps `timeout` (upstream `timeout: null` is
@@ -640,12 +554,11 @@ mod sandbox_mcp_tests {
             rustscrapling_browser::chrome_launch_args(&opt_in_launch, Path::new("/tmp/p"));
         assert!(cli_opt_in.iter().any(|a| a == "--no-sandbox"));
 
-        let rendered = render_browser_with_note(
+        let rendered = render_browser(
             "<html><body>hello</body></html>",
             "https://example.com/",
             Some(200),
             &opt_in_args,
-            None,
             None,
             true,
         )
