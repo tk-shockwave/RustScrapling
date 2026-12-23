@@ -43,6 +43,10 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 - With Lightpanda, a page whose text is ready no longer waits as long for slow images or scripts that hold back its `load` event.
 
 ### Fixed
+- `doctor`, `research`, the daemon, `shell` and the MCP server find the same
+  Chrome as `auto`. They missed a browser on `PATH`, Brave and the Playwright
+  cache, so `doctor` reported none and Chrome for Testing could be downloaded
+  needlessly.
 - `rustscrapling daemon start` right after `daemon stop` no longer fails with
   `stale_state` on a busy machine: `stop` returns once the state file is gone.
 - `rustscrapling install chrome` finishes on Windows. It ran the new Chrome

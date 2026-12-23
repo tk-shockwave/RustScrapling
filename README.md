@@ -142,8 +142,9 @@ The browser is chosen in this order:
    Lightpanda is AGPL-3.0: RustScrapling drives it over CDP and never bundles
    or downloads it.
 3. Chrome, taken from the first of `RUSTSCRAPLING_CHROME_PATH`, the
-   installation made by `rustscrapling install`, and the usual system
-   locations.
+   installation made by `rustscrapling install`, `PATH` and the usual system
+   locations (Chrome, Chromium, Brave, and Edge on Windows), and the
+   Playwright browser cache.
 
 When a page needs a browser and none is found, Chrome for Testing is installed
 once. With `RUSTSCRAPLING_NO_AUTO_INSTALL=1`, with `--no-input`, or in CI

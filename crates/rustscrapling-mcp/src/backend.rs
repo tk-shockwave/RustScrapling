@@ -2196,31 +2196,7 @@ fn default_chrome() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    if let Some(installed) = rustscrapling_browser::installed::installed_chrome() {
-        return Some(installed);
-    }
-    #[cfg(windows)]
-    for candidate in [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    ] {
-        let path = PathBuf::from(candidate);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    #[cfg(unix)]
-    for candidate in [
-        "/usr/bin/google-chrome",
-        "/usr/bin/chromium",
-        "/home/hatch/chrome-for-testing/chrome-linux64/chrome",
-    ] {
-        let path = PathBuf::from(candidate);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    None
+    rustscrapling_browser::installed::discover_chrome()
 }
 
 #[cfg(test)]
