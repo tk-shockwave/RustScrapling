@@ -1,14 +1,10 @@
-# RustScrapling MCP (stage 7)
+# RustScrapling MCP
 
-This crate uses the official Rust `rmcp` SDK and implements MCP over **stdio**. Start the standalone process with:
+This crate uses the official Rust `rmcp` SDK and serves MCP over **stdio** or streamable HTTP. Users start it with `rustscrapling mcp` (`--http` for HTTP).
 
-```bash
-cargo run -p rustscrapling-mcp
-```
+Over stdio the process reads newline-delimited MCP JSON-RPC requests from stdin and writes only protocol responses to stdout. Supported requests include `initialize`, `ping`, `tools/list`, and `tools/call`. It registers all **16 upstream tools**, preserving their names and help text. `make_request`, `session_make_request` and HTTP session management use `rustscrapling-http`. `browser_fetch_once`, `browser_open`, `browser_fetch` and session reuse use the CDP browser library. `browser_extract` supports Markdown/HTML/text, `browser_evaluate` supports explicit `isolated_context=false`, `browser_actions` implements all 12 upstream action variants (move, click, wheel, textbox, checkbox, radio, combobox, press_key, dialog, wait_time, wait_element, wait_load) with Playwright-style selectors and actionability checks (see `docs/COMPAT.md` for selector-engine limits); network tools offer captured summaries, response headers and bounded/redacted textual API response bodies.
 
-The process reads newline-delimited MCP JSON-RPC requests from stdin and writes only protocol responses to stdout. Supported requests include `initialize`, `ping`, `tools/list`, and `tools/call`. It registers all **16 upstream tools**, preserving their names and help text. `make_request`, `session_make_request` and HTTP session management use `rustscrapling-http`. `browser_fetch_once`, `browser_open`, `browser_fetch` and session reuse use the CDP browser library. `browser_extract` supports Markdown/HTML/text, `browser_evaluate` supports explicit `isolated_context=false`, `browser_actions` implements all 12 upstream action variants (move, click, wheel, textbox, checkbox, radio, combobox, press_key, dialog, wait_time, wait_element, wait_load) with Playwright-style selectors and actionability checks (see `docs/COMPAT.md` for selector-engine limits); network tools offer captured summaries, response headers and bounded/redacted textual API response bodies.
-
-Unsupported options or operations return `isError: true` with machine-readable `error.kind` (`unsupported_option`, `unsupported_operation`, `redirect_policy_unavailable`, etc.). `browser_open`/`browser_fetch_once` apply `additional_args` after the session settings, for the 13 Playwright context options a CDP page can take; the remaining options are refused by name (`unsupported additional_args option '<key>'`). HTTP sessions reuse connections but the current `HttpClient` lacks an automatic cookie jar. `browser_screenshot` returns PNG/JPEG image content for the viewport or full page (up to 8192 pixels per axis and 32 megapixels; 8 MiB encoded output). Screenshot element targeting via `selector`/`ref` remains unsupported. Browser actions cannot yet target iframe content, and `aria-ref=` targets match nothing until ARIA snapshots are implemented. Request bodies, general binary response bodies, and complete mouse/keyboard automation still require more CDP APIs. A default `follow_redirects="safe"` never follows 3xx redirects without the upstream private-IP verification; these requests return `redirect_policy_unavailable`. The upstream `google_search=true` browser default does not yet add a Google Referer. HTTP body decoding currently supports UTF-8. A browser `status=0` means the CDP layer did not capture an HTTP status.
+Unsupported options or operations return `isError: true` with machine-readable `error.kind` (`unsupported_option`, `unsupported_operation`, etc.). `docs/COMPAT.md` lists the differences from upstream, and `docs/compat/EVIDENCE.md` the tests behind each supported feature.
 
 ### Browser network recording
 
@@ -29,5 +25,3 @@ python crates/rustscrapling-mcp/tests/make_contract.py \
 ```
 
 `cargo test -p rustscrapling-mcp` includes protocol-level tests that launch the binary, initialize through stdio, enumerate tools, and fetch from a local HTTP server through the real HTTP stack. Runtime tests also cover sessions and (when Chrome exists) CDP browser fetching. Native dependencies, including libxml2, are needed to build the workspace on the chosen platform.
-
-**Remaining integration:** Full upstream `tests/ai/` behavioral parity requires more browser APIs, parameter handling and tests. Streamable HTTP MCP transport and the top-level `rustscrapling mcp` CLI entrypoint are separate tasks; this crate exports `serve_stdio(RustScraplingMcp::default())` for embedding in the single CLI binary.

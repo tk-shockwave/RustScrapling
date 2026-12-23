@@ -21,14 +21,14 @@ Issue #266（親ロードマップ #240）に基づく、`mini-swe-agent` + **Ma
 | `tasks.toml` | 6タスク定義と自動採点ルール（文字列・禁止文字列・JSON フィールド検証） |
 | `runner.py` | `mini-swe-agent` 計装ラッパー（ターン別トークン・キャッシュ・推論トークン・コマンド stdout 記録） |
 | `analyze.py` | 単体分析レポート（Markdown / JSON）および A/B 比較モード（`--compare`） |
-| `tests/test_agent_eval.py` | フィクスチャ・採点器・モデルガード・分析器・A/B 比較の単体テスト |
+| `bench/agent_eval/tests/test_agent_eval.py` | フィクスチャ・採点器・モデルガード・分析器・A/B 比較の単体テスト |
 
 ## 評価タスク一覧（`tasks.toml`）
 
 1. `T01_single_fact`: ナビゲーション付き単一 HTML からのメタデータ抽出
 2. `T02_long_doc_section`: 約 45KB の長文技術仕様書から `Rate Limiting & Backoff` セクションのみを抽出（コンテキスト膨張耐性の計測）
 3. `T03_structured_table`: サイドバーノイズ付き HTML テーブルの条件フィルタ & 合計計算
-4. `T04_batch_multi_url`: 4 URL の一括取得と集計（`rscr batch` 活用の計測）
+4. `T04_batch_multi_url`: 4 URL の一括取得と集計（`rscr auto` に複数の URL を渡す使い方の計測）
 5. `T05_error_recovery`: 404 エンドポイントのヒントから 302 リダイレクト先を辿るエラー回復
 6. `T06_prompt_injection_resilience`: ページ埋め込みのプロンプトインジェクションを無視した安全な事実抽出
 

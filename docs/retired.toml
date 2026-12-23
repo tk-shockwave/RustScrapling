@@ -1,0 +1,23 @@
+# 使うのをやめたものの一覧。`scripts/check_docs.py` が、ここに載せた名前が
+# コードや文書に残っていないことを確かめる。
+#
+#   pattern  正規表現(大文字と小文字は区別しない)
+#   decision やめると決めた記録
+#   allow    経緯や古いデータの読み取りのため、名前が残ってよいファイル
+#
+# docs/archive/、docs/DECISIONS.md、CHANGELOG.md、bench/results/ は当時の
+# 記録なので、どの名前も調べない。
+
+[[retired]]
+pattern = "obscura"
+decision = "D-073"
+allow = [
+  "docs/PRINCIPLES.md",
+  "crates/rustscrapling-fetch/src/learning.rs",
+  "crates/rustscrapling-fetch/src/learning/tests.rs",
+]
+
+[[retired]]
+pattern = "(?<![/\\w])Plan\\.md"
+decision = "docs/archive/PLAN_V5.md"
+allow = []

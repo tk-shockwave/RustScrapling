@@ -22,9 +22,9 @@
 
 `bench/compare_research_ops.py --with-ai-native --iterations 1 --timeout 25` により、本番配備バイナリ（`1b895f0`, `--direct`）と本家 `Scrapling v0.5` を 12 URL × 5 ツール = **60 試行**で比較した。
 
-- 生ログ: [`bench/results/public/research-ops-20261211-v014.jsonl`](../bench/results/public/research-ops-20261211-v014.jsonl)
-- 再現メタデータ: [`bench/results/public/research-ops-20261211-v014.meta.json`](../bench/results/public/research-ops-20261211-v014.meta.json)
-- URL 別詳細表: [`bench/results/public/research-ops-20261211-v014.md`](../bench/results/public/research-ops-20261211-v014.md)
+- 生ログ: [`bench/results/public/research-ops-20261211-v014.jsonl`](../../../bench/results/public/research-ops-20261211-v014.jsonl)
+- 再現メタデータ: [`bench/results/public/research-ops-20261211-v014.meta.json`](../../../bench/results/public/research-ops-20261211-v014.meta.json)
+- URL 別詳細表: [`bench/results/public/research-ops-20261211-v014.md`](../../../bench/results/public/research-ops-20261211-v014.md)
 
 ### 2.1 ツール別サマリ（2026-12-11 実測、経路失敗 全ツール 0 件）
 

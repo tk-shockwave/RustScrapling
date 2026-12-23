@@ -1,7 +1,7 @@
 # G-07 real-page corpus: sources and licences
 
 This directory holds the frozen snapshot of the real-page part of the G-07
-evaluation (Plan.md 6.1/6.2: main-content extraction must keep at least 95% of
+evaluation (docs/archive/PLAN_V5.md 6.1/6.2: main-content extraction must keep at least 95% of
 the evaluation words and produce no more characters than the pinned upstream
 `main_content_only`, with no article loss and no injected script text).
 

@@ -46,6 +46,7 @@ step "マージの衝突の印がない" no_conflict_markers
 step "互換監査の生成物が最新（手で直していない）" python3 oracle/audit_parity.py --check
 step "M0 の Python 試験" python3 -m unittest discover -s tests -p 'test_m0_*.py'
 step "G-01 の証拠のリンク" python3 oracle/check_evidence.py --check
+step "文書と実物の一致" python3 scripts/check_docs.py
 
 if [ "$cargo" = 1 ]; then
   step "rustfmt" scripts/cargo-safe fmt --all -- --check

@@ -1,4 +1,4 @@
-# rustscrapling-browser (stage 4)
+# rustscrapling-browser
 
 RustScrapling browser engine using the CDP types from `chromiumoxide_cdp 0.9.1`
 and a direct asynchronous WebSocket transport. The `BrowserClient` launch path
@@ -45,7 +45,6 @@ is constructed: those enable Runtime unconditionally in version 0.9.1.
 `Runtime.enable` is never sent, not even by the explicit
 `BrowserPage::evaluate()` method: evaluation relies only on the
 `Runtime.evaluate` command response and subscribes to no Runtime event.
-There is no global script injection or stealth fingerprint claim.
 
 ## Browser lifecycle and network
 
@@ -87,14 +86,8 @@ IndexedDB are not represented. `BrowserPage::screenshot()` captures the viewport
 page as base64 PNG/JPEG via `Page.captureScreenshot`, bounded to 32 MP for
 full pages and 8 MiB encoded output. Neither method enables Runtime.
 
-Cloudflare and CAPTCHA checks detect common visible challenge markers and
-Cloudflare's 403 server header. This is only a signal of a block, not a
-challenge-solving mechanism. Chrome detects site-specific headless behavior;
-browser fingerprint resistance, Cloudflare solving, DNS-over-HTTPS, ad-domain
-blocklists, authenticated proxy handling and success-rate comparison with the
-pinned Scrapling `StealthyFetcher` baseline remain unverified or unimplemented.
-No claim of equal or higher success rates is made yet; Plan.md section 5.1's
-patchright-driver alternative must be evaluated with the site corpus.
+`docs/STEALTH.md` lists what is done at each detection point, and
+`docs/COMPAT.md` the differences from upstream.
 
 ## Verification
 

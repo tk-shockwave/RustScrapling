@@ -1,6 +1,6 @@
 # THREAT_MODEL.md — Plan 7.1 / G-11 対応表
 
-対象：Plan 7.1 の攻撃面 (a)〜(f) と重要資産（cookie/token/proxy認証、ホストファイル、ブラウザprofile、ログ、AIエージェントの判断）。
+対象：計画書 7.1 節（[archive/PLAN_V5.md](archive/PLAN_V5.md)）の攻撃面 (a)〜(f) と重要資産（cookie/token/proxy認証、ホストファイル、ブラウザprofile、ログ、AIエージェントの判断）。
 各行は「脅威 → 実装上の対策 → 回帰テスト（ファイル::テスト名）」。テストは特記なき限り `cargo test --workspace` で実行される決定的テスト（ネットワーク不要、localhostのみ）。
 **この表はG-11のPASS宣言ではない。** 状態は `docs/archive/GA_GATES.md` が正。未対策・部分対策は末尾「既知の残余リスク」に列挙する。
 

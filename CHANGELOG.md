@@ -60,7 +60,7 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 
 ## [0.3.0] - 2026-12-15
 
-Full technical analysis and measured benchmarks: [`docs/TECHNICAL_REPORT_v0.3.0.md`](docs/TECHNICAL_REPORT_v0.3.0.md).
+Full technical analysis and measured benchmarks: [`docs/archive/reports/TECHNICAL_REPORT_v0.3.0.md`](docs/archive/reports/TECHNICAL_REPORT_v0.3.0.md).
 
 ### Added
 - **Tier 0.5 API Router, Markdown for Agents & Web Standards (PRs #466, #472, #438)**:
@@ -99,7 +99,7 @@ Full technical analysis and measured benchmarks: [`docs/TECHNICAL_REPORT_v0.3.0.
 
 ## [0.2.0] - 2026-12-12
 
-Full technical analysis and measured benchmarks: [`docs/TECHNICAL_REPORT_v0.2.0.md`](docs/TECHNICAL_REPORT_v0.2.0.md).
+Full technical analysis and measured benchmarks: [`docs/archive/reports/TECHNICAL_REPORT_v0.2.0.md`](docs/archive/reports/TECHNICAL_REPORT_v0.2.0.md).
 
 ### Added
 - **Login-Free X (Twitter) Serious Research Engine (PRs #371, #372, #373, #374)**:
@@ -124,9 +124,9 @@ Full technical analysis and measured benchmarks: [`docs/TECHNICAL_REPORT_v0.2.0.
   - Pinned `tear-pbt` strictly in `[dev-dependencies]` (zero distributed binary footprint) with **12 invariants** covering HTML/PDF extraction, SSRF guards, untrusted boundaries, broad query dedup, cache TTL/eviction caps, and stateful mirror-ladder demotion.
 
 ### Changed
-- **Full Modular Refactor & Hot-Path Optimization (#350, PRs #364–#369)**: Split monolithic CLI modules (`network.rs`, `research.rs`, `main.rs`, `sources_x.rs`, `sources_reddit.rs`), eliminated silent empty-success paths, unified route consistency (`docs/ROUTE_CONSISTENCY_MATRIX.md`), and published before/after benchmarks (`docs/REFACTOR_350_BENCHMARKS.md`).
+- **Full Modular Refactor & Hot-Path Optimization (#350, PRs #364–#369)**: Split monolithic CLI modules (`network.rs`, `research.rs`, `main.rs`, `sources_x.rs`, `sources_reddit.rs`), eliminated silent empty-success paths, unified route consistency (`docs/ROUTES.md`), and published before/after benchmarks (`docs/archive/reports/REFACTOR_350_BENCHMARKS.md`).
 - **PDF & Extraction Noise Hardening (PR #372)**: Downweighted repeated PDF running headers (`>=3x`, `<=80` chars), exact duplicates, 1–2 token fragments, and `Key References` / `参考文献` sections; switched `rscr x` JSON output to compact single-line JSON.
-- **Production Operations Audit (#96, PR #360)**: Audited live `research-stack` deployment and finalized 60-trial comparison against upstream Scrapling v0.5 (`docs/RESEARCH_OPS_AUDIT_v0.1.4.md`).
+- **Production Operations Audit (#96, PR #360)**: Audited live `research-stack` deployment and finalized 60-trial comparison against upstream Scrapling v0.5 (`docs/archive/reports/RESEARCH_OPS_AUDIT_v0.1.4.md`).
 
 ## [0.1.4] - 2026-12-09
 
@@ -156,7 +156,7 @@ Full technical analysis and measured benchmarks: [`docs/TECHNICAL_REPORT_v0.2.0.
   - Progressive output controls (`#246`, PR #251; `#264`, PR #268): shared `rustscrapling-extract::outline` with `--outline` (slug `id`, `~tok` estimate, preview), single & comma-separated multi-section `--section <id1,id2>`, `--fields` (including `final_url`, `markdown`, `text`, and full-HTML nav/TOC `links` aliases), and collision-escaped `--wrap-untrusted`.
   - Multi-URL batch acquisition (`--stdin` / positional URLs with URL deduplication, bounded concurrency, per-domain delay, NDJSON streaming), `--explain` dry-run planner, and `--no-input` non-interactive fail-fast (`#247`, PR #252).
   - MCP **`auto_fetch`** tool (`#265`, PR #270) plus daemon `AuthRelease` IPC, `FetchResult.auth`, and MCP `auth_status` / `auth_request` (`#122`, PRs #233, #258, #263, #269).
-  - Reproducible **Agent Evaluation Sandbox & Loop-Engineering Benchmark Harness** (`bench/agent_eval/`, `#266`, PR #267; expanded to `T01`–`T12` with `web_fetch_audit` and `--with-skill` in PRs #273–#275). Full benchmark report in [`docs/AGENT_EVAL_REPORT_v0.1.3.md`](docs/AGENT_EVAL_REPORT_v0.1.3.md).
+  - Reproducible **Agent Evaluation Sandbox & Loop-Engineering Benchmark Harness** (`bench/agent_eval/`, `#266`, PR #267; expanded to `T01`–`T12` with `web_fetch_audit` and `--with-skill` in PRs #273–#275). Full benchmark report in [`docs/archive/reports/AGENT_EVAL_REPORT_v0.1.3.md`](docs/archive/reports/AGENT_EVAL_REPORT_v0.1.3.md).
 - **Research & Hedge Benchmarking (#93, #96; PRs #256, #260)**:
   - Added `RUSTSCRAPLING_MAX_SPECULATIVE_HEDGES` toggle with `bench/fair` A/B harness (`#93`, PR #256) and reproducible Scrapling v0.5 research-theme comparison (`#96`, PR #260).
 
