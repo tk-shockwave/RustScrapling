@@ -59,7 +59,7 @@ fn lane_sources(chrome_path: Option<PathBuf>, endpoint: Option<String>) -> Optio
         chrome_path,
         endpoint,
         rustscrapling_browser::installed::discover_lightpanda_binary(None, false),
-        chrome_executable(),
+        rustscrapling_browser::installed::discover_chrome(),
     )
 }
 
@@ -1622,35 +1622,6 @@ async fn browser_clearance(
 /// Fallback navigation budget when a caller invokes `BrowserBackend::fetch`
 /// without an explicit per-request timeout.
 const DEFAULT_NAVIGATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-pub(crate) fn chrome_executable() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("RUSTSCRAPLING_CHROME_PATH") {
-        let executable = PathBuf::from(path);
-        if executable.is_file() {
-            return Some(executable);
-        }
-    }
-    if let Some(installed) = rustscrapling_browser::installed::installed_chrome() {
-        return Some(installed);
-    }
-    let locations: &[&str] = if cfg!(windows) {
-        &[
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-        ]
-    } else {
-        &[
-            "/usr/bin/google-chrome",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/opt/google/chrome/chrome",
-        ]
-    };
-    locations
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-}
 
 #[cfg(test)]
 mod tests;

@@ -138,7 +138,7 @@ rustscrapling doctor            # ブラウザ・共有ライブラリ・sandbox
 
 1. `--cdp-url` か `--chrome-path` を指定すると、そのブラウザだけを使います。
 2. `RUSTSCRAPLING_LIGHTPANDA_PATH` が自分で入れた Lightpanda を指しているときだけ、daemon は Lightpanda を先に使います。WAF の challenge、アクセスの拒否、時間切れ、中身がほとんどないページは Chrome が引き継ぎ、そのホストは1時間(challenge の後は24時間)Chrome で直接取ります。Lightpanda は AGPL-3.0 なので、CDP で接続するだけで、同梱も自動取得もしません。daemon 向けの設定で、単発の `auto` は Chrome を使います。
-3. Chrome は `RUSTSCRAPLING_CHROME_PATH`、`rustscrapling install` で入れたもの、OS の標準の場所の順に探します。
+3. Chrome は `RUSTSCRAPLING_CHROME_PATH`、`rustscrapling install` で入れたもの、`PATH` と OS の標準の場所（Chrome、Chromium、Brave、Windows では Edge も）、Playwright が入れたブラウザの順に探します。
 
 ブラウザが要るページで Chrome が見つからないときは、一度だけ Chrome for Testing を自動で入れます。`RUSTSCRAPLING_NO_AUTO_INSTALL=1` か `--no-input` を指定したとき、または CI（`CI=true`）では、入れずに `rustscrapling install` を案内する型付きのエラーを返します。
 

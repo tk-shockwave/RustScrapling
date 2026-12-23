@@ -1487,7 +1487,7 @@ async fn run_single_case(
 
 fn collect_env_info(args: &DoctorArgs) -> BenchEnvInfo {
     let (chrome, sandbox, no_sandbox_env) = std::thread::scope(|s| {
-        let chrome_h = s.spawn(crate::browser_adapter::chrome_executable);
+        let chrome_h = s.spawn(rustscrapling_browser::installed::discover_chrome);
         let sandbox_h = s.spawn(rustscrapling_browser::check_sandbox_availability);
         let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
         let chrome = chrome_h.join().ok().flatten();

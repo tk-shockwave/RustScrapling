@@ -1505,133 +1505,6 @@ pub(crate) fn harvest_handoff_cookies(
         .unwrap_or(0)
 }
 
-/// Discover an installed Native Chrome/Chromium/Brave executable when no
-/// explicit `--chrome-path` or `--cdp-url` is provided.
-///
-/// Precedence:
-/// 1. `RUSTSCRAPLING_CHROME_PATH` environment variable
-/// 2. Managed Chrome installation recorded by `rustscrapling install chrome`
-/// 3. System `PATH` lookup (`google-chrome`, `google-chrome-stable`,
-///    `chromium`, `chromium-browser`, `brave`, `brave-browser`)
-/// 4. Well-known system install paths and Playwright browser caches
-pub(crate) fn discover_native_chrome() -> Option<std::path::PathBuf> {
-    discover_native_chrome_with(
-        std::env::var_os("RUSTSCRAPLING_CHROME_PATH"),
-        rustscrapling_browser::installed::installed_chrome(),
-        std::env::var_os("PATH"),
-        std::env::var_os("HOME").map(std::path::PathBuf::from),
-    )
-}
-
-pub(crate) fn discover_native_chrome_with(
-    env_chrome_path: Option<std::ffi::OsString>,
-    managed_chrome: Option<std::path::PathBuf>,
-    search_path: Option<std::ffi::OsString>,
-    home_dir: Option<std::path::PathBuf>,
-) -> Option<std::path::PathBuf> {
-    if let Some(p) = env_chrome_path.map(std::path::PathBuf::from) {
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    if let Some(p) = managed_chrome {
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    #[cfg(windows)]
-    const PATH_CANDIDATES: &[&str] = &["chrome.exe", "brave.exe", "msedge.exe"];
-    #[cfg(not(windows))]
-    const PATH_CANDIDATES: &[&str] = &[
-        "google-chrome",
-        "google-chrome-stable",
-        "chromium",
-        "chromium-browser",
-        "brave",
-        "brave-browser",
-    ];
-    if let Some(ref path_var) = search_path {
-        let dirs: Vec<std::path::PathBuf> = std::env::split_paths(path_var).collect();
-        for name in PATH_CANDIDATES {
-            for dir in &dirs {
-                let candidate = dir.join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    const SYSTEM_CANDIDATES: &[&str] = &[
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    ];
-    #[cfg(all(unix, not(target_os = "macos")))]
-    const SYSTEM_CANDIDATES: &[&str] = &[
-        "/opt/brave-bin/brave",
-        "/usr/bin/google-chrome-stable",
-        "/usr/bin/google-chrome",
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/usr/bin/brave-browser",
-    ];
-    #[cfg(windows)]
-    const SYSTEM_CANDIDATES: &[&str] = &[];
-    for path in SYSTEM_CANDIDATES {
-        let candidate = std::path::PathBuf::from(path);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    if let Some(home) = home_dir {
-        if let Some(pw) = discover_playwright_chrome(&home.join(".cache").join("ms-playwright")) {
-            return Some(pw);
-        }
-    }
-    None
-}
-
-fn discover_playwright_chrome(playwright_dir: &std::path::Path) -> Option<std::path::PathBuf> {
-    let entries = std::fs::read_dir(playwright_dir).ok()?;
-    let mut full_chrome: Vec<std::path::PathBuf> = Vec::new();
-    let mut headless_shell: Vec<std::path::PathBuf> = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let dir = entry.path();
-        if name_str.starts_with("chromium-") {
-            let linux_bin = dir.join("chrome-linux").join("chrome");
-            if linux_bin.is_file() {
-                full_chrome.push(linux_bin);
-            }
-        } else if name_str.starts_with("chromium_headless_shell-") {
-            if let Ok(sub_entries) = std::fs::read_dir(&dir) {
-                for sub in sub_entries.flatten() {
-                    let sub_name = sub.file_name();
-                    if sub_name
-                        .to_str()
-                        .is_some_and(|s| s.starts_with("chrome-headless-shell-"))
-                    {
-                        let bin = sub.path().join("chrome-headless-shell");
-                        if bin.is_file() {
-                            headless_shell.push(bin);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    full_chrome.sort();
-    if let Some(newest) = full_chrome.pop() {
-        return Some(newest);
-    }
-    headless_shell.sort();
-    headless_shell.pop()
-}
-
 /// Whether an `auto` HTTP response that negotiated `Accept: text/markdown`
 /// should be retried once with standard HTML `Accept` headers.
 ///
@@ -2228,7 +2101,7 @@ fn execute_tier_inner(
                 &fingerprint,
             );
             let chrome_path = if options.chrome_path.is_none() && options.cdp_url.is_none() {
-                discover_native_chrome()
+                rustscrapling_browser::installed::discover_chrome()
             } else {
                 options.chrome_path.clone()
             };

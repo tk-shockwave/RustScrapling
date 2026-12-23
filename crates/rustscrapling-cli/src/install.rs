@@ -720,7 +720,7 @@ pub fn run(args: InstallArgs) -> Result<(), String> {
 fn run_check() {
     let sandbox = rustscrapling_browser::check_sandbox_availability();
     let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
-    let executable = crate::browser_adapter::chrome_executable();
+    let executable = rustscrapling_browser::installed::discover_chrome();
     let missing = executable
         .as_deref()
         .map(missing_libraries)
@@ -744,7 +744,7 @@ fn run_check() {
 /// `rustscrapling doctor`: report installed browser binaries, missing shared
 /// libraries, and Chrome sandbox readiness (Issue #148).
 pub fn run_doctor() -> Result<(), String> {
-    let chrome = crate::browser_adapter::chrome_executable();
+    let chrome = rustscrapling_browser::installed::discover_chrome();
     let chrome_missing = chrome.as_deref().map(missing_libraries).unwrap_or_default();
     let sandbox = rustscrapling_browser::check_sandbox_availability();
     let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
