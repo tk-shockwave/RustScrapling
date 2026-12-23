@@ -308,7 +308,10 @@ fn start_daemon(state: &Path) -> DaemonGuard {
 fn stop_daemon(state: &Path) {
     let stopped = json_ok(&run_cli(&["daemon", "stop"], state));
     assert_eq!(stopped["daemon"]["stopping"], true, "{stopped}");
-    wait_for_state_gone(state);
+    assert!(
+        !state.exists(),
+        "`stop` returned before `start` could follow"
+    );
 }
 
 fn wait_for_state_gone(state: &Path) {
