@@ -1,4 +1,4 @@
-//! Criterion measurements of Plan.md Appendix A, 2000 products.
+//! Criterion measurements of docs/archive/PLAN_V5.md Appendix A, 2000 products.
 //! DOM parsing and fixture construction occur outside the timed loop.
 
 use std::hint::black_box;

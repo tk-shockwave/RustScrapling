@@ -11,7 +11,7 @@
   <a href="https://github.com/iiinno/RustScrapling/releases/tag/v0.3.0"><img alt="Release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-e8794a?style=flat-square"></a>
   <a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-3d4650?style=flat-square"></a>
   <a href="https://iiinno.github.io/RustScrapling/"><img alt="Website" src="https://img.shields.io/badge/site-GitHub_Pages-c2501f?style=flat-square"></a>
-  <a href="docs/TECHNICAL_REPORT_v0.3.0.md"><img alt="Technical Report v0.3.0" src="https://img.shields.io/badge/report-v0.3.0_Benchmarks-1d1a15?style=flat-square"></a>
+  <a href="docs/archive/reports/TECHNICAL_REPORT_v0.3.0.md"><img alt="Technical Report v0.3.0" src="https://img.shields.io/badge/report-v0.3.0_Benchmarks-1d1a15?style=flat-square"></a>
   <img alt="Static libxml2" src="https://img.shields.io/badge/libxml2-static_(zero_deps)-4a443b?style=flat-square">
   <img alt="Cold Start 3.3ms" src="https://img.shields.io/badge/startup-3.3_ms_(14_cmds)-e8794a?style=flat-square">
 </p>
@@ -20,7 +20,7 @@
   <strong>Single-binary Rust web &amp; AI research engine — 14 acquisition commands, zero-DOM SSR hydration, AXTree, MCP 2026-07-28.</strong><br>
   <a href="docs/README.ja.md">日本語ガイド</a> ·
   <a href="https://iiinno.github.io/RustScrapling/">Official Site</a> ·
-  <a href="docs/TECHNICAL_REPORT_v0.3.0.md">v0.3.0 Technical Report</a> ·
+  <a href="docs/archive/reports/TECHNICAL_REPORT_v0.3.0.md">v0.3.0 Technical Report</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -50,7 +50,7 @@
 | Crawl a site safely with pause/resume | `rustscrapling crawl crawl.toml --out pages.jsonl` | Bounded TOML spec, incremental NDJSON, optional WARC archive for `crawl replay` |
 | Connect to AI coding agents & MCP clients | `rustscrapling mcp` / `rscr skills get --compact` | Runs the 16 MCP tools server (MCP 2026-07-28) or emits the 960 B `SKILL.md` |
 
-The original Python Scrapling is used only as a test oracle; production code is Rust. Unimplemented options and blocked/empty pages return **typed JSON errors** instead of fake success. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md), [Plan.md](Plan.md) (v5), and [docs/STATUS.md](docs/STATUS.md).
+The original Python Scrapling is used only as a test oracle; production code is Rust. Unimplemented options and blocked/empty pages return **typed JSON errors** instead of fake success. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for the design principles, [docs/STATUS.md](docs/STATUS.md) for the current state, and [docs/README.md](docs/README.md) for the full list of documents.
 
 ### Real output examples
 
@@ -86,7 +86,7 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 - **Chrome, with an optional lighter engine in front.** The browser tier uses Chrome. A daemon that is given a [Lightpanda](https://github.com/lightpanda-io/browser) binary loads pages with it first and hands the ones it cannot read to Chrome (D-064, D-073 in [docs/DECISIONS.md](docs/DECISIONS.md)). Challenges of 6 WAF vendors (Cloudflare, DataDome, Akamai, PerimeterX, AWS WAF, and Incapsula) always go to Chrome (D-061). Obtained clearances are reused over plain HTTP for later requests to the same host.
 - **Automatic escalation (HTTP → Browser → Headed).** `rustscrapling auto` starts with HTTP and moves up a tier when the body is thin or blocked.
 - **Built for AI agents.** Versioned JSON on stdout by default, typed JSON errors on stderr, `--out FILE` compact receipts, `--max-chars N` stdout caps, automatic sanitization of hidden prompt-injection text, and `rustscrapling skills get` for version-matched `SKILL.md`.
-- **A daemon that learns the tier per host.** The daemon remembers which tier worked for each host (contextual bandit + learning DB), and retries from HTTP after a restart and every 10 minutes (D-050). `rustscrapling learning` exports and imports these domain-level statistics (no URLs or bodies).
+- **A daemon that learns the tier per host.** The daemon remembers which tier worked for each host (contextual bandit + learning DB), and retries from HTTP after a restart and every 10 minutes (D-050). `rustscrapling daemon learning` exports and imports these domain-level statistics (no URLs or bodies).
 - **MCP server.** `rustscrapling mcp` serves the pinned upstream `tools/list` catalog (16 tools) over stdio or streamable HTTP.
 - **Playbooks, tuning profiles and proxy rotation (`extensions/limitbreak/`).** Pre-indexed domain playbooks (`preferred_tier`, headers, `wait_selector`, `extract_selectors`, `alternates`) always apply. `--profile low-load|reliability|research` tunes concurrency, delay and retries, and `RUSTSCRAPLING_PROXIES` / `RUSTSCRAPLING_STICKY_PROXIES` rotate proxies with private `0600` state under `$XDG_STATE_HOME/limitbreak/`. They work identically across `fetch`, `auto`, `daemon`, `mcp`, `crawl` and `research` (D-060, D-062).
 - **Opt-in LimitBreak mode.** Only the features that override a site's wishes stay behind `--limitbreak` (or `RUSTSCRAPLING_LIMITBREAK=1`): the `speed` profile, which ignores robots.txt, and challenge hooks that call an external solver only when a challenge is detected (D-062).
@@ -94,7 +94,7 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 
 ## Install
 
-Latest release: **[v0.3.0](https://github.com/iiinno/RustScrapling/releases/tag/v0.3.0)** ([日本語ガイド](docs/README.ja.md) | [v0.3.0 Technical Report](docs/TECHNICAL_REPORT_v0.3.0.md) | [v0.2.0 Report](docs/TECHNICAL_REPORT_v0.2.0.md) | [v0.1.3 AI-Native Report](docs/AGENT_EVAL_REPORT_v0.1.3.md)).
+Latest release: **[v0.3.0](https://github.com/iiinno/RustScrapling/releases/tag/v0.3.0)** ([日本語ガイド](docs/README.ja.md) | [v0.3.0 Technical Report](docs/archive/reports/TECHNICAL_REPORT_v0.3.0.md) | [v0.2.0 Report](docs/archive/reports/TECHNICAL_REPORT_v0.2.0.md) | [v0.1.3 AI-Native Report](docs/archive/reports/AGENT_EVAL_REPORT_v0.1.3.md)).
 
 ### Linux & macOS (one-line installer, recommended)
 

@@ -4,7 +4,7 @@
     "G-03: 外部ボット検知ページの実測対象。CI の専用ジョブ（.github/workflows/g03-external-detection.yml）",
     "だけがこの一覧を読み、実 Chrome（headless）で 1 ページ 1 回だけ開く。",
     "選定元は bench/corpus.toml の category = \"bot-challenge\"（allowed_for_testing = true）と、",
-    "Plan.md 8.x が「rustscrapling での確認候補」として挙げているページ、docs/STEALTH.md の計測手順。",
+    "docs/archive/PLAN_V5.md 8.x が「rustscrapling での確認候補」として挙げているページ、docs/STEALTH.md の計測手順。",
     "除外: creepjs / pixelscan（Worker を多用する重い指紋ページで、1 回の計測で複数の巨大な",
     "Worker を走らせる。指紋の一致評価は別途、単独ジョブで行う）。",
     "markers は「その文字列が DOM に現れたか」だけを記録する。判定語の解釈はレポートで行う。",
@@ -15,7 +15,7 @@
       "id": "bot-challenge-01",
       "corpus_id": "bot-challenge-01",
       "url": "https://www.scrapingcourse.com/cloudflare-challenge",
-      "why": "Plan.md 8.3 が Cloudflare チャレンジの確認先として挙げるページ。突破できれば本文に成功文言、できなければ interstitial が残る。corpus では validated_2026_11_03 = 403（静的取得は拒否）。",
+      "why": "docs/archive/PLAN_V5.md 8.3 が Cloudflare チャレンジの確認先として挙げるページ。突破できれば本文に成功文言、できなければ interstitial が残る。corpus では validated_2026_11_03 = 403（静的取得は拒否）。",
       "blocked_markers": [
         "Just a moment",
         "Verify you are human",
@@ -28,7 +28,7 @@
       "id": "bot-challenge-02",
       "corpus_id": "bot-challenge-02",
       "url": "https://www.scrapingcourse.com/antibot-challenge",
-      "why": "Plan.md 8.3 が「対ボット」の確認先として挙げるページ。Cloudflare とは別実装の判定で、成功時は専用の文言が出る。corpus では 403。",
+      "why": "docs/archive/PLAN_V5.md 8.3 が「対ボット」の確認先として挙げるページ。Cloudflare とは別実装の判定で、成功時は専用の文言が出る。corpus では 403。",
       "blocked_markers": ["Just a moment", "Verify you are human", "Access denied"],
       "pass_markers": ["You bypassed the Antibot challenge"]
     },
@@ -36,7 +36,7 @@
       "id": "bot-challenge-04",
       "corpus_id": "bot-challenge-04",
       "url": "https://nowsecure.nl/",
-      "why": "nodriver（undetected-chromedriver の後継）の作者が用意した検証ページ。Plan.md 8.3 の確認先。チャレンジ通過後に専用文言が出る。corpus では 200・可視 56 字（チャレンジ画面のまま）。",
+      "why": "nodriver（undetected-chromedriver の後継）の作者が用意した検証ページ。docs/archive/PLAN_V5.md 8.3 の確認先。チャレンジ通過後に専用文言が出る。corpus では 200・可視 56 字（チャレンジ画面のまま）。",
       "blocked_markers": [
         "Just a moment",
         "Verify you are human",

@@ -1,14 +1,23 @@
 # RustScrapling — instructions for coding agents
 
 Read **`docs/PRINCIPLES.md` first** (the design principles and the owner's
-decisions), then **`Plan.md`** (v5). The former GA
-acceptance contract is frozen in `docs/archive/PLAN_GA_CONTRACT.md`. The pinned Python upstream is `D4Vinci/Scrapling` at
+decisions), then `docs/STATUS.md` (the release, the deployment and the
+measured results). `docs/README.md` lists every other document and says when
+to update it. The pinned Python upstream is `D4Vinci/Scrapling` at
 `95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0` (Scrapling v0.5).
-`docs/archive/HANDOFF.md` is a historical handoff note from 2026-11-03 (Plan v3) and is
-out of date; prefer `docs/PRINCIPLES.md` and `Plan.md`. The current state of
-the repository, the deployment and the measured results is in
-`docs/STATUS.md`.
 
+- **Search before you ask.** Before asking the owner to decide something, or
+  proposing it, search `docs/DECISIONS.md`, `docs/PRINCIPLES.md` and the
+  closed issues for the subject. Do not reopen a settled question.
+- **A decision is done when the repository shows it.** The PR that retires a
+  feature, tool or document removes it from the code, scripts, CI and every
+  living document, and adds its name to `docs/retired.toml`. If the removal
+  has to wait, open an issue for it and link it from the decision.
+- **Living documents and records are separate.** `docs/*.md` describes the
+  present and changes in the same PR as the code. Dated reports, finished
+  plans and old results go to `docs/archive/` and are not edited.
+  `python3 scripts/check_docs.py` checks the links, the index and the retired
+  names, and runs in CI.
 - Target: functionally complete Rust reimplementation of Scrapling v0.5,
   including Selector/Adaptive, HTTP, Browser, Spider, CLI, daemon and MCP.
   Unimplemented options must return typed errors, never fake success.

@@ -235,7 +235,7 @@ def render_urls_file(urls: list[str], entries: list[dict], target: int) -> str:
         "# Generated, do not edit by hand:",
         "#   python3 -B bench/compare_real_crawl.py --select --out bench/g05_urls.txt",
         "#",
-        "# Selection rule (docs/RESULTS.md, G-05):",
+        "# Selection rule (docs/archive/reports/RESULTS.md, G-05):",
         "#   1. every bench/corpus.toml entry with allowed_for_testing = true",
         "#      (restricted entries are never fetched);",
         f"#   2. bench/corpus.toml only permits {len(urls) - len(extras)} of the 150 URLs, so",
@@ -746,7 +746,7 @@ def main() -> int:
                         help="per-host start interval in ms, applied to both implementations")
     parser.add_argument("--obey-robots", action="store_true",
                         help="honour robots.txt in both implementations (default: both off, "
-                             "the default of both; see docs/RESULTS.md)")
+                             "the default of both; see docs/archive/reports/RESULTS.md)")
     parser.add_argument("--expect-count", type=int, default=TARGET_URLS)
     parser.add_argument("--rss-limit-mib", type=int, default=256)
     parser.add_argument("--upstream-retries", type=int, default=3,

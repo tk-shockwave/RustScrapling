@@ -86,5 +86,5 @@ not cover that compiler.
 
 ## Latest result
 
-See the G-13 section of [RESULTS.md](RESULTS.md) for the run IDs, the two
+See the G-13 section of [RESULTS.md](archive/reports/RESULTS.md) for the run IDs, the two
 SHA-256 values and the clean-install results.

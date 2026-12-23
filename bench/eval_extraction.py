@@ -31,7 +31,7 @@ Default (hand-authored fixtures, `fixtures/extraction/*.html`):
 
   A hidden/script leak is a reused 6-token shingle of script, style, template or
   invisible text, which single common words cannot trigger by chance. See
-  docs/RESULTS.md for the exact rules and their limits.
+  docs/archive/reports/RESULTS.md for the exact rules and their limits.
 
 The tokenizer is shared by every side: NFKC, lower case, [a-z0-9]+ words of three
 or more characters, CJK runs as overlapping bigrams.
@@ -487,7 +487,7 @@ def evaluate_real(args: argparse.Namespace) -> dict:
     # byte-compatible surface: it is gated on the evaluation words and on D-013
     # (no HTML `hidden` content) but its character budget is only reported,
     # because the compat parser keeps a stray ">" text node for MDN's `<?>`
-    # bogus comment (docs/RESULTS.md, D-018).
+    # bogus comment (docs/archive/reports/RESULTS.md, D-018).
     chars_gated = {"rust-extract"}
     for entry in sources["pages"]:
         path = REAL / "pages" / f"{entry['slug']}.html"

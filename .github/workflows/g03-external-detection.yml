@@ -13,7 +13,7 @@ name: G-03 external bot-detection pages (real Chrome, manual)
 # 負荷方針: `bench/bot_detection_targets.json` の 6 ページへ 1 回ずつ
 # ナビゲーションするだけ。再試行・再読込をしない。同じホストへは最大 2 回。
 # 対象は `bench/corpus.toml` の category = "bot-challenge"
-# （allowed_for_testing = true）と、Plan.md / docs/STEALTH.md が確認先として
+# （allowed_for_testing = true）と、docs/archive/PLAN_V5.md / docs/STEALTH.md が確認先として
 # 挙げているページから選ぶ。
 #
 # このジョブは既定の CI（push / pull_request）では動かない。chrome-e2e /

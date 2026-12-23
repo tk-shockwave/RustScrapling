@@ -44,7 +44,6 @@ on:
       - crates/rustscrapling-adaptive/**
       - oracle/gen_adaptive_random.py
       - fixtures/adaptive_random_*.json
-      - docs/RESULTS.md
       - docs/archive/GA_GATES.md
       - .github/workflows/g06-adaptive-oracle.yml
 

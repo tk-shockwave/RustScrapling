@@ -1,13 +1,13 @@
-# Python Scrapling v0.5 → RustScrapling: M0 inventory
+# Compatibility with Python Scrapling v0.5
 
-This is the **first, deliberately conservative** pass of the Plan.md v3 M0
-compatibility inventory. It does not mean M0 or the GA requirements are done.
+This directory compares the public API of the pinned upstream with the Rust
+code. Behaviour differences that users can notice are described in
+[`../COMPAT.md`](../COMPAT.md).
 
 ## Source of truth
 
 - Upstream: `https://github.com/D4Vinci/Scrapling`
 - Pin: `95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0`
-- Rust baseline at first generation: `bb23bbf` (update the audit after merging)
 - Upstream code is **not vendored**. The tools only use Python's standard library
   and parse syntax without importing or executing untrusted Scraping modules.
 
@@ -41,6 +41,11 @@ Rust build, Python-Scrapling dependencies, or external network after checkout.
 | `MCP_ACTIONS_V05.json` | Exactly 16 registered upstream tool signatures/descriptions and the 12 action-discriminated TypedDict definitions |
 | `PARITY_AUDIT.json` | Structured static comparison against Rust `tools.json` plus browser action match-arm detection in `backend.rs` and its `backend/*.rs` submodules; never reports runtime parity as verified |
 | `PARITY_MATRIX.md` | Human-readable audit, worklist and each scoped method's source location and tentative owner crate |
+| `EVIDENCE.json`, `evidence/*.json` | Hand-written: which Rust entry point and which tests show that an upstream feature behaves the same, or why it is refused |
+| `EVIDENCE.md` | Generated from the two above by `python3 oracle/check_evidence.py` |
+| `G02_MATRIX.md` | Every public operation through the four front ends (`crates/rustscrapling-cli/tests/g02_matrix.rs`) |
+| `MCP_RUNTIME_SCHEMA_ORACLE.md` | How the runtime MCP schema is compared with upstream |
+| `MCP_RUNTIME_SCHEMA_LIVE_V05.json`, `MCP_RUNTIME_SCHEMA_LIVE_V05.md` | The schema recorded from a running upstream server |
 
 The public method listing includes `@overload` declarations as individual
 source rows (`@overload:LINE`), distinct from runtime implementations. It also
@@ -51,22 +56,10 @@ The audit also records **same-name candidate** `pub fn` declarations in Rust
 associated methods, macros, traits and different names require human review.
 It is deliberately never counted as verified parity.
 
-## Critical findings and next steps
+## Rules
 
-- The Rust MCP catalog has all 16 tool names, argument names, visible defaults,
-  descriptions and all 12 action schema variants without a **static** difference
-  detected by this pass. The audit also checks required fields and direct
-  literal `Field(description/ge/gt/le/lt/min_length/max_length)` constraints,
-  including `Optional` JSON Schema unions and array `minItems`. Referenced
-  type aliases and arbitrary validators still need runtime schema comparison.
-  This is weaker than runtime JSON Schema parity.
-- The `browser_actions` executor at the audited SHA has only four match-arm
-  variants: `click`, `textbox`, `press_key`, `wait_time`; even these are limited
-  to some argument values. The other eight variants return unsupported.
-- Continue M0 by verifying module-level public reachability, external inheritance, dynamic
-  Click schemas, `Unpack[TypedDict]` runtime behavior and Rust method mapping.
-- Add `rust_entrypoint`, expected input/error/result fixtures and `test_ids` to
-  a separately reviewed evidence layer. **Do not** set `verified` simply because
-  a name, JSON field or match-arm exists.
-- Keep the generated files reproducible. If `tools.json` or `backend.rs` changes,
-  regenerate the audit and inspect the difference; snapshot tests fail on drift.
+- Do not mark a row `verified` because a name, a JSON field or a match arm
+  exists. `EVIDENCE.json` needs a test that shows the behaviour.
+- Never edit the generated files. When `tools.json`, `backend.rs` or a public
+  function changes, run `python3 oracle/audit_parity.py` and read the
+  difference; CI fails on drift.

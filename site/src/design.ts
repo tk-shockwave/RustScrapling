@@ -69,7 +69,7 @@ const en: DesignCopy = {
       "A result is the page's real content or a typed failure: blocked, thin, timeout. An unimplemented option returns a typed error.",
     ],
   ],
-  archTitle: "Eleven crates, one binary.",
+  archTitle: "Separate crates, one binary.",
   archNote: "Each layer is its own crate, so a pipeline can link only what it needs.",
   arch: [
     {
@@ -85,6 +85,8 @@ const en: DesignCopy = {
       items: [
         ["fetch", "The ladder: HTTP, browser, headed, with clearance reuse"],
         ["spider", "Bounded, resumable crawler driven by a TOML spec"],
+        ["request", "Options shared by the request commands, and their output formats"],
+        ["sources", "Login-free readers for X, Reddit, media and other sites, plus the search engines"],
       ],
     },
     {
@@ -223,6 +225,8 @@ const ja: DesignCopy = {
       items: [
         ["fetch", "段の仕組み。HTTP、ブラウザ、画面つき。通行許可の再利用"],
         ["spider", "TOML の指定で動く、上限つきで再開できるクローラー"],
+        ["request", "取得コマンドに共通のオプションと、出力の書式"],
+        ["sources", "X・Reddit・メディアなどをログインなしで読む処理と、検索エンジン"],
       ],
     },
     {
@@ -345,7 +349,7 @@ const zh: DesignCopy = {
     ],
     ["不伪造成功", "结果要么是页面的真实内容，要么是带类型的失败(被拦截、正文过少、超时)。未实现的选项返回带类型的错误。"],
   ],
-  archTitle: "11 个 crate,一个二进制。",
+  archTitle: "多个 crate,一个二进制。",
   archNote: "每一层都是独立的 crate,数据流程只需链接所需部分。",
   arch: [
     {
@@ -361,6 +365,8 @@ const zh: DesignCopy = {
       items: [
         ["fetch", "阶梯:HTTP、浏览器、有界面浏览器，以及通行凭证复用"],
         ["spider", "由 TOML 规格驱动、有上限且可续跑的爬虫"],
+        ["request", "各请求命令共用的选项与输出格式"],
+        ["sources", "无需登录读取 X、Reddit、媒体等站点，并包含搜索引擎"],
       ],
     },
     {

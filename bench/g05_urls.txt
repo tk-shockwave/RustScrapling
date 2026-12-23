@@ -2,7 +2,7 @@
 # Generated, do not edit by hand:
 #   python3 -B bench/compare_real_crawl.py --select --out bench/g05_urls.txt
 #
-# Selection rule (docs/RESULTS.md, G-05):
+# Selection rule (docs/archive/reports/RESULTS.md, G-05):
 #   1. every bench/corpus.toml entry with allowed_for_testing = true
 #      (restricted entries are never fetched);
 #   2. bench/corpus.toml only permits 141 of the 150 URLs, so

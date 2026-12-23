@@ -325,7 +325,7 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
   - `accept-encoding`がブラウザ相当の値に変わる（サーバから見た圧縮の交渉結果は同じ）。
   - robots遵守時の取得数が増える可能性がある（先読みでホストごとの方針が早く確定する）。方針が取れないとき拒否する規則は不変。
 - 証拠（テストID・計測）：
-  - 計測: `bench/results/g05_real_99b71f1.json`（gate）、`_no_pacing`・`_upstream_1attempt`・`_robots_on`・`_probe`、run `46203171916`。`docs/RESULTS.md`の「2026-11-29 G-05 再計測」。
+  - 計測: `bench/results/g05_real_99b71f1.json`（gate）、`_no_pacing`・`_upstream_1attempt`・`_robots_on`・`_probe`、run `46203171916`。`docs/archive/reports/RESULTS.md`の「2026-11-29 G-05 再計測」。
   - パイプライン: `crates/rustscrapling-spider/tests/upstream_spider_parity.rs::forced_stop_keeps_inflight_requests_for_the_next_run`、`crates/rustscrapling-spider/src/lib.rs::tests::per_host_delay_applies_to_fetch_starts_not_batch_construction`。
   - robots先読み: `crates/rustscrapling-spider/src/lib.rs::tests::robots_txt_is_prefetched_once_per_host_and_concurrently`、`::robots_request_rate_is_enforced_without_other_delay`、`::per_host_delay_survives_slow_batch_preparation`、`::robots_rules_cover_query_parameters`。
   - トレース: `crates/rustscrapling-http/src/metrics.rs::tests::a_request_record_reports_dns_reuse_and_protocol`、`::sanitized_urls_never_carry_credentials_or_queries`、`::an_unused_tracer_has_no_summary`、`::percentiles_use_nearest_rank`。
@@ -1027,4 +1027,15 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
   6. MCP の実行器が 1 回の取得の中でエンジンを切り替える仕組みも消す。MCP は Chrome か、`cdp_url` で指定されたブラウザだけを使う。
 - 学習の記録: 保存済みの `obscura` は `browser` として読む。新しい記録には `browser` と書く。
 - 互換影響: Obscura だけを入れている環境は、更新後の最初のブラウザ取得で Chrome for Testing を入れる。Ubuntu 23.10 以降は AppArmor の設定がないと Chrome for Testing が起動しないので、README に手順を書いた。`RUSTSCRAPLING_OBSCURA_PATH` は無視される。
+- 戻し方: この PR を revert する。
+
+## D-074 今の姿を書いた文書と記録を分け、ずれを機械で見つける（2026-12-23、`docs/tidy`）
+
+- 問題（issue #552）: Obscura を外すと決めた後も、コード、導入スクリプト、README、設計の原則は「Obscura が既定」のままだった。決定を全体へ反映したかを確かめる仕組みがなく、エージェントが決定済みのことを所有者に聞き直した。調べると、同じ種類のずれがほかにもあった。日本語の README には、v0.3.0 で統合した `md`、`get`、`relocate` などのコマンドが残っていて、手順どおりに打つと失敗した。終わった計画や版ごとの報告書が、いまの仕様と同じ場所に並んでいた。
+- 決定:
+  1. `docs/` の直下と `docs/compat/` には、いま正しいことだけを書く。日付や版のついた報告、終わった計画、当時の測定結果は `docs/archive/` に移し、書き換えない。ルートの `Plan.md` は `docs/archive/PLAN_V5.md` に移した。
+  2. 文書の一覧と、それぞれをいつ直すかは `docs/README.md` に書く。
+  3. 何かをやめる PR は、コード、スクリプト、CI、今の姿を書いた文書から名前を消し、`docs/retired.toml` に載せる。
+  4. `scripts/check_docs.py` が、リンクとファイルの場所、一覧への記載、コマンドの名前、やめたものの名前を調べる。CI と `scripts/pre_pr.sh` で走らせる。
+- 互換影響: 製品の動作は変えない。移した文書への外からのリンクは切れる。
 - 戻し方: この PR を revert する。

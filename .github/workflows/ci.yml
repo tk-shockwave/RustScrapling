@@ -82,6 +82,10 @@ jobs:
           if git grep -nE '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock'; then
             echo "::error::merge conflict markers found"; exit 1
           fi
+      - name: Check that the documents match the repository
+        run: |
+          python3 -m unittest discover -s tests -p test_check_docs.py -v
+          python3 scripts/check_docs.py
       - name: Run dependency-free source inventory regression tests
         run: python3 -m unittest discover -s tests -p test_m0_inventory.py -v
       - name: Ensure pinned upstream inventory is reproducible

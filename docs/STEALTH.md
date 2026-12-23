@@ -19,7 +19,7 @@
 | plugins / mimeTypes | 明示対策なし | 素の Chrome の値 | 同等（推定） | 未計測 |
 | 起動スイッチの集合 | Playwright `chromiumSwitches()` + `DEFAULT_ARGS` + `STEALTH_ARGS` | 同じ集合を移植し、`--enable-features` 系を 1 本にマージ | 同等 | 未計測 |
 | サンドボックス | 本家は Playwright 既定で `--no-sandbox` を付けない | 付けない（DECISIONS D-011） | 意図的に同等 | 同等 |
-| `Sec-CH-UA*` と UA の整合 | browserforge 相当の指紋整合と、Playwright の `calculateUserAgentMetadata`（platform 系のみ。brands は送らない） | **実装済み**: `Emulation.setUserAgentOverride` に `userAgentMetadata`（brands / fullVersionList / platform / platformVersion / architecture / bitness / mobile / formFactors）を渡し、指紋表の同じ行から導出する（`settings.rs` の `ClientHints`）。表に無い UA は UA 文字列から導出し、非 Chromium（Firefox/Safari）には送らない | 同等以上（本家は metadata を送らない） | 済（localhost E2E: `tests/stealth_identity_chrome_e2e.rs`） |
+| `Sec-CH-UA*` と UA の整合 | browserforge 相当の指紋整合と、Playwright の `calculateUserAgentMetadata`（platform 系のみ。brands は送らない） | **実装済み**: `Emulation.setUserAgentOverride` に `userAgentMetadata`（brands / fullVersionList / platform / platformVersion / architecture / bitness / mobile / formFactors）を渡し、指紋表の同じ行から導出する（`settings.rs` の `ClientHints`）。表に無い UA は UA 文字列から導出し、非 Chromium（Firefox/Safari）には送らない | 同等以上（本家は metadata を送らない） | 済（localhost E2E: `crates/rustscrapling-browser/tests/stealth_identity_chrome_e2e.rs`） |
 | `navigator.userAgentData` の存在 | Playwright は `userAgentMetadata` を送るので存在するが、brands は送らないため実 Chrome の major が UA と食い違いうる | UA 文字列を上書きするときは必ず `userAgentMetadata` を添える（表の行が無ければ UA 文字列から導出）。欠けると `userAgentData` 自体が空になり mismatch になる | 同等以上 | 済（同 E2E: `userAgentData` と `sec-ch-ua*` の一致） |
 | `window.outer*` と `screen` の整合 | Playwright は `Browser.getWindowForTarget` → `Browser.setWindowBounds` → `Emulation.setDeviceMetricsOverride` の順で window を viewport に合わせる | 同じ順で window を emulated screen（既定 1920x1080）に合わせる（`BrowserPage::align_window_with_screen`）。起動ウィンドウも同じサイズ（`--window-size=1920,1080`）。window を持たない CDP（Lightpanda）では window コマンドだけが失敗し、viewport は適用される | 同等（insets は加えない） | 済（同 E2E: `outerWidth/outerHeight === screen`） |
 | Accept-Language / タイムゾーン / ロケール | `PageSettings` で設定 | HTTP 側とブラウザ側で同じ組を選ぶ仕組みが**未実装** | **未対応** | 未計測 |
@@ -42,4 +42,4 @@ rustscrapling auto https://browserscan.net/ --format json --tier browser --chrom
 rustscrapling auto https://abrahamjuliot.github.io/creepjs/ --format json --tier browser --chrome-path <CfT chrome>
 ```
 
-結果は `docs/RESULTS.md` に追記し、本表の「計測」列を `済（日付・判定）` に更新する。
+結果は `bench/results/public/` に置き、本表の「計測」列を `済（日付・判定）` に更新する。

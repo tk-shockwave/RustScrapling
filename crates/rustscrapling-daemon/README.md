@@ -1,10 +1,9 @@
-# rustscrapling-daemon — Stage 5
+# rustscrapling-daemon
 
-A small localhost service for sharing RustScrapling fetches between CLI
-processes. The default build is deliberately independent of the still-unmerged
-HTTP implementation in this worktree; inject a `FetchBackend` for tests or
-enable **`fetch-integration`** on the integrated branch to use the real
-`rustscrapling_fetch::Fetcher` and its optional `BrowserBackend`.
+A small localhost service that shares RustScrapling fetches between CLI
+processes. Tests inject a `FetchBackend`; the CLI enables the
+`fetch-integration` feature to use `rustscrapling_fetch::Fetcher` with its
+optional `BrowserBackend`.
 
 ## Public API
 
@@ -88,21 +87,16 @@ authenticated and removes the state file when the loop exits.
   are excluded from disk. The database lives in the private state directory,
   uses file mode `0600` on Unix, and rejects symlinks. A damaged database
   returns a typed `storage` startup error and does not overwrite it.
-* **Recent daemon requests**: `rustscrapling network search --url-contains /path
-  --limit 20` queries the 128 most recent completed upstream fetches through
+* **Recent daemon requests**: `rustscrapling daemon network search
+  --url-contains /path --limit 20` queries the 128 most recent completed upstream fetches through
   authenticated daemon IPC. Results contain URL (without query, fragment or
   credentials), HTTP method, status and fetch tier; no headers or bodies.
   This in-memory record is cleared when the daemon stops. It records daemon
   fetches only, not browser subrequests or a persistent browser session.
-  CLI `session open/close/list/save-state/load-state` currently return a typed
-  `unsupported` error until a persistent browser session host exists.
+  Browser and HTTP sessions live in the daemon process and are reached with
+  `rustscrapling daemon session`.
 
-Per-site rate-limit schedules are still in memory. Network-level authenticated
-proxies, large-body disk spill, and throughput comparison against Scrapling's
-fixed oracle remain unimplemented.
-This crate does not claim parity with the original benchmark. The IPC
-protocol is local and intentionally simple; further schema versioning and
-cross-process session persistence require additional work.
+Per-site rate-limit schedules are kept in memory only.
 
 ## Tests
 
@@ -114,6 +108,4 @@ expired/corrupt entries and damaged-database handling. It needs no external
 network. `cargo test -p rustscrapling-cli
 --test daemon_commands` uses the real CLI binary, a private background daemon
 process and local HTTP fixture for conditional GET, `auto`, override handling,
-and fallback after stop. The CLI dependency enables `fetch-integration` on
-the now-integrated HTTP crate. Authenticated-proxy and production-site
-success-rate tests remain outstanding.
+and fallback after stop.

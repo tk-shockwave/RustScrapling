@@ -70,7 +70,7 @@ cidr,country_code,timezone,locale
 3. **Validate the file locally** with zero external traffic:
    ```bash
    RUSTSCRAPLING_GEOIP_DB=/path/to/geoip.csv \
-     rustscrapling get --proxy http://198.51.100.10:8080 https://example.com
+     rustscrapling auto https://example.com --tier http --proxy http://198.51.100.10:8080
    ```
    Or run the offline unit test suite:
    ```bash

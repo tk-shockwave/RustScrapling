@@ -31,11 +31,10 @@ libxml2 の HTML 解析器は、位置によって空白のみのテキストノ
 
 ## 3. CLI コマンドと本家の対応
 
-Plan 7.1節の表が正本。実装が進んだコマンドからここへ実装状況を追記する。
+コマンドの一覧は `rustscrapling --help` を見る。ここには本家との違いを書く。
 
-- `rustscrapling network search [--url-contains TEXT] [--limit 1..100]` は、起動中のdaemonが完了した取得のメタデータ（URL、method、status、tier）を、認証付きIPCを通じて検索する。最新128件の揮発性履歴で、URLのquery/fragment/認証情報とヘッダー・本文は返さない。**Python Scraplingの `session.network.search` が対象とするブラウザ内部通信までは取得しない**ため、現状は部分実装。
-- `rustscrapling session open/close/list/save-state/load-state/fetch/request/tool` は、起動中のdaemonがホストするMCP実行器（`rustscrapling mcp`と同一の`RustScraplingMcp`）へ認証IPCで転送される。session（ブラウザ/HTTP）はdaemonプロセス内に実体があり、CLIプロセスを越えて利用できる。daemonが無い場合は`not_running`で失敗し、IDを捏造しない。`session tool <name> --args JSON`で16ツールすべてを呼べる。状態ファイルはMCPと同じく専用ディレクトリ内のファイル名のみ。
-- `rustscrapling mcp` は同じ16ツールのMCPサーバをstdioで提供する（本家`scrapling mcp`の既定stdio相当。streamable-http transportは未実装）。
+- `rustscrapling daemon network search [--url-contains TEXT] [--limit 1..100]` は、起動中のdaemonが完了した取得のメタデータ（URL、method、status、tier）を、認証付きIPCを通じて検索する。最新128件の揮発性履歴で、URLのquery/fragment/認証情報とヘッダー・本文は返さない。**Python Scraplingの `session.network.search` が対象とするブラウザ内部通信までは取得しない**ため、現状は部分実装。
+- `rustscrapling daemon session open/close/list/save-state/load-state/fetch/request/tool` は、起動中のdaemonがホストするMCP実行器（`rustscrapling mcp`と同一の`RustScraplingMcp`）へ認証IPCで転送される。session（ブラウザ/HTTP）はdaemonプロセス内に実体があり、CLIプロセスを越えて利用できる。daemonが無い場合は`not_running`で失敗し、IDを捏造しない。`daemon session tool <name> --args JSON`で16ツールすべてを呼べる。状態ファイルはMCPと同じく専用ディレクトリ内のファイル名のみ。
 
 - `rustscrapling shell [-c CODE] [--chrome-path P | --cdp-url WS]`（Plan C-06）は本家 `scrapling shell` の探索ループに相当する対話コンソール。本家はIPythonでPythonを評価するが、Rust版は行指向のコマンド言語（`get/post/put/delete/fetch/load`、`page`/`response`、直近5件の`pages`と`use N`、`headers`、`css/xpath/find-text/re/similar/selector-gen`、本家Convertor互換の`text/md/html [SEL] [--full]`、`uncurl`/`curl2fetcher`、`view`、`help`、`exit`）。任意のPython式・`Fetcher`オブジェクトの直接操作は**提供しない**（設計差）。HTTPショートカットは本家既定どおり`follow_redirects="safe"`。`uncurl`は本家`CurlParser.parse`の移植で、22ケースのオラクル（`fixtures/oracle/curl/`、`oracle/curl_parser_oracle.py`）と完全一致。未対応curlフラグは本家と同じ`Unknown/Unsupported curl arguments: [...]`で失敗する。`view`は一時ファイルへ保存し、`$BROWSER`が設定されていればそれを、未設定なら既定ブラウザ（Linuxは表示環境がある場合のみ`xdg-open`、macOSは`open`）で開く。起動できなくてもログを出して保存パスを返し続行する（本家`webbrowser.open`と同じ順序・同じ非致命扱い。引数は自前生成した一時ファイルのパスのみ）。`-c`と非TTY標準入力はスクリプトとして実行し、1件でも失敗すれば終了コード1。
 
@@ -54,7 +53,7 @@ Plan 7.1節の表が正本。実装が進んだコマンドからここへ実装
 
 ### MCPブラウザ通信と操作（Python v0.5との差、`1a74ab5`時点）
 
-- **CLI daemonの `network search` とMCPの `browser_network_requests` は別のデータ源**。前者は上位Fetch完了のメタデータのみ、後者は同じMCP browser sessionのCDPサブリクエスト（最新128件・session-local単調ID・body合計1MiB）と、`browser_network_request(part="response_body")`によるXHR/Fetchテキスト本文。本家の上限（1000件・20MiB・1件1MiB）とは異なる。URLとJSON機密キーは保守的に伏せるが、アプリ固有情報の完全な秘匿は保証しない。
+- **CLIの `daemon network search` とMCPの `browser_network_requests` は別のデータ源**。前者は上位Fetch完了のメタデータのみ、後者は同じMCP browser sessionのCDPサブリクエスト（最新128件・session-local単調ID・body合計1MiB）と、`browser_network_request(part="response_body")`によるXHR/Fetchテキスト本文。本家の上限（1000件・20MiB・1件1MiB）とは異なる。URLとJSON機密キーは保守的に伏せるが、アプリ固有情報の完全な秘匿は保証しない。
 - `browser_actions`は本家の12種すべてを実装。selectorはPlaywright構文のうちCSS（open shadow rootを貫通、ただし境界をまたぐ子孫結合子は不可）、`xpath=`/`//`、`text=`（引用符で完全一致・無しで部分一致・`/re/`）、`role=`/`internal:role=`（accessible nameは簡易計算）、`internal:text=`/`internal:label=`/`internal:testid=`、`id=`、`data-testid=`、`nth=`、`visible=`、`>>`連結、`aria-ref=`。Playwright CSS拡張（`:has-text()`、`:nth-match()`等）、`frame_locator`相当、iframe内要素は未対応で、未知engineは`Unknown engine`エラー。
 - browser_actionsのエラーは本家と同じ`Action N (type) failed: ...`文言を`error.message`に入れ、`error.kind`（`action_failed`/`timeout`/`invalid_arguments`）を付けたJSONで返す（本家はプレーンテキストのToolError）。timeoutは`Timeout {ms}ms exceeded; <最後の待機理由>`で、Playwrightのcall logは返さない。
 - ARIA snapshotと`aria-ref=`、およびselector評価は、本家が実行時に使うpatchright-core 1.64.3の注入スクリプトをvendorし分離worldで実行するため本家と同一（fixture差分0）。ただしiframe内容のsnapshotへの統合と、iframe内refへの操作は未対応。
@@ -96,10 +95,9 @@ Plan 7.1節の表が正本。実装が進んだコマンドからここへ実装
 - RustScrapling の保存: 本家に合わせて JSON をバイト列で束縛し、BLOB として保存する。本家がそのまま読める（`oracle/verify_stage2.py` で JSON バイト同一を確認済み）。
 - RustScrapling の読取: BLOB と TEXT の両方を受ける。初期実装は BLOB のみを読もうとして、TEXT で保存された（=かつての Rust 自身が書いた）DB の読み戻しに失敗した。CLI スモークで検出し、保存=BLOB・読取=両対応に統一した。回帰テスト: `storage::tests::rust_written_db_roundtrips`。
 
-## 6. v2 拡張機能と Firecrawl `/scrape` 互換アダプタ
+## 6. 本家にない機能
 
-- **Firecrawl v1 `/scrape` 互換アダプタ (`rustscrapling scrape <URL>`)**: `success`, `data.markdown`, `data.html`, `data.metadata.{title, description, author, language, sourceURL, statusCode}` を返す薄い互換 JSON アダプタを提供します（`--only-main-content`, `--direct`, `--timeout` 対応）。
 - **エージェント向けスキル出力 (`rustscrapling skills get`)**: 実行バイナリのバージョンに一致した `SKILL.md` を標準出力へ出力します。
-- **来歴・WARC 決定的リプレイ**: `crawl --warc <file.warc[.gz]>` / `research --warc` で ISO 28500 WARC/1.1（`WARC-Record-ID`, `WARC-Block-Digest`, `WARC-Payload-Digest` 付き）を保存し、`rustscrapling replay` で決定論的に再現できます。
-- **校正済み Adaptive 再特定**: `relocate --report --min-confidence <0..1> --audit-log <JSONL>` および `select --adaptive --min-confidence` により、低確信度候補を明示的に棄権（`abstained`）できます。
-- **永続 Tier 学習・プラグイン・AEAD ボルト**: `learning export/import/stats`、`plugin list/run`、`vault set/list/delete` を提供します。
+- **来歴・WARC 決定的リプレイ**: `crawl --warc <file.warc[.gz]>` / `research --warc` で ISO 28500 WARC/1.1（`WARC-Record-ID`, `WARC-Block-Digest`, `WARC-Payload-Digest` 付き）を保存し、`rustscrapling crawl replay` で決定論的に再現できます。
+- **校正済み Adaptive 再特定**: `select relocate --report --min-confidence <0..1> --audit-log <JSONL>` および `select --adaptive --min-confidence` により、低確信度候補を明示的に棄権（`abstained`）できます。
+- **学習の書き出し・プラグイン・暗号化した資格情報**: `daemon learning`、`playbook list/run`、`auth vault` を提供します。

@@ -32,7 +32,6 @@ on:
       - bench/eval_extraction.py
       - bench/fetch_extraction_real.py
       - fixtures/extraction/real/**
-      - docs/RESULTS.md
       - docs/archive/GA_GATES.md
       - .github/workflows/g07-extraction.yml
 
