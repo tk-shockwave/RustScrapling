@@ -3,7 +3,7 @@
 //! checked.
 //!
 //! These tests drive the proxy with plain TCP clients, so they run without a
-//! browser in every CI job. The browser-level proof (Chrome and Obscura send
+//! browser in every CI job. The browser-level proof (Chrome and Lightpanda send
 //! their subresources through this proxy) is in `net_guard_browser_e2e.rs`.
 //! `127.0.0.1` and `127.0.0.2` are separate loopback addresses sharing a port
 //! number, so the port cannot mask which address was dialled (Linux treats all

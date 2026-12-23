@@ -35,7 +35,6 @@ fn max_chars_trims_paragraphs_and_keeps_metadata() {
             "/nonexistent/max-chars/daemon.json",
         )
         .env_remove("RUSTSCRAPLING_CHROME_PATH")
-        .env_remove("RUSTSCRAPLING_OBSCURA_PATH")
         .output()
         .expect("run rustscrapling");
     let _ = std::fs::remove_dir_all(&dir);

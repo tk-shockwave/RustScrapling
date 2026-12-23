@@ -1,4 +1,4 @@
-//! Upstream `init_script` without a Chrome or Obscura binary.
+//! Upstream `init_script` without a Chrome binary.
 //!
 //! Upstream registers the script on the browser context
 //! (`_browsers/_base.py`: `ctx.add_init_script(path=config.init_script)`), so

@@ -249,7 +249,7 @@ impl BrowserPage {
     }
 
     /// A command that may legitimately take longer than the transport default.
-    /// `Page.navigate` is synchronous on some CDP servers (Obscura resolves the
+    /// `Page.navigate` is synchronous on some CDP servers (they resolve the
     /// document before replying), so the caller's navigation budget must reach
     /// the transport; a fixed 20 s cut would abort a 30 s navigation.
     pub(super) async fn raw_within(
@@ -401,8 +401,8 @@ impl BrowserPage {
             params["referrer"] = referrer.into();
             params["referrerPolicy"] = "unsafeUrl".into();
         }
-        // A slow or synchronous Page.navigate (Obscura on heavy pages like
-        // Reddit, #85) must not stop event consumption: an ad-heavy page
+        // A slow or synchronous Page.navigate (heavy pages like Reddit on some
+        // CDP servers, #85) must not stop event consumption: an ad-heavy page
         // can emit more events than the broadcast buffer holds while the
         // command is pending, and the oldest one is the navigation's own
         // Document response. After a grace window, probe readiness via
@@ -578,7 +578,7 @@ impl BrowserPage {
                                     // Some CDP servers report the navigation's
                                     // loader id on the lifecycle stream but a
                                     // different one on `frameNavigated`
-                                    // (Obscura on a Cloudflare challenge page).
+                                    // (seen on a Cloudflare challenge page).
                                     // The loader-matched main-frame `commit`
                                     // is the commit just as much as the frame
                                     // event; without it the whole wait hung

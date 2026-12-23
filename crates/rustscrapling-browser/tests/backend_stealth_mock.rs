@@ -1,5 +1,5 @@
-//! Mock CDP tests for Track L3-04 (De-Obscura Phase 2):
-//! - `BrowserBackend` capability isolation (`Chrome` vs `Obscura` vs `External`)
+//! Mock CDP tests for the browser backends:
+//! - `BrowserBackend` capability isolation (`Chrome` vs `Lightpanda`)
 //! - Isolated world evaluation (`Page.createIsolatedWorld` + `Runtime.evaluate`
 //!   with `contextId`, cached per loader, stale-context recovery, zero `Runtime.enable`)
 //! - Fast-path `InitScript` CDP framing and tightened `chrome_launch_args`.
@@ -124,7 +124,7 @@ fn methods(commands: &[Value]) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn chrome_backend_skips_obscura_timezone_verification_round_trip() {
+async fn chrome_backend_skips_the_timezone_verification_round_trip() {
     let (client, recorded) = spawn_mock_cdp(
         BrowserBackend::Chrome,
         MockBehavior {
@@ -156,22 +156,22 @@ async fn chrome_backend_skips_obscura_timezone_verification_round_trip() {
     // Chrome fast path must NOT issue an extra Runtime.evaluate timezone readback.
     assert!(
         !sent_methods.contains(&"Runtime.evaluate"),
-        "Chrome should skip Obscura timezone verification probe: {sent_methods:?}"
+        "Chrome should skip the timezone verification probe: {sent_methods:?}"
     );
     assert!(!sent_methods.contains(&"Runtime.enable"));
 }
 
 #[tokio::test]
-async fn obscura_backend_verifies_timezone_and_skips_unsupported_chrome_commands() {
+async fn lightpanda_backend_verifies_timezone_and_skips_unsupported_chrome_commands() {
     let (client, recorded) = spawn_mock_cdp(
-        BrowserBackend::Obscura,
+        BrowserBackend::Lightpanda,
         MockBehavior {
             ignore_timezone: true,
             stale_first_context_eval: false,
         },
     )
     .await;
-    assert_eq!(client.backend(), BrowserBackend::Obscura);
+    assert_eq!(client.backend(), BrowserBackend::Lightpanda);
     assert!(client.capabilities().requires_timezone_verification);
     assert!(!client.capabilities().supports_window_bounds);
     assert!(!client.capabilities().supports_child_frame_auto_attach);
@@ -186,7 +186,7 @@ async fn obscura_backend_verifies_timezone_and_skips_unsupported_chrome_commands
             ..PageSettings::default()
         })
         .await
-        .expect_err("Obscura must reject an ignored timezone override");
+        .expect_err("Lightpanda must reject an ignored timezone override");
     assert!(
         matches!(&err, BrowserError::Protocol(msg) if msg.contains("setTimezoneOverride")),
         "{err:?}"
@@ -196,11 +196,11 @@ async fn obscura_backend_verifies_timezone_and_skips_unsupported_chrome_commands
     let sent_methods = methods(&commands);
     assert!(
         !sent_methods.contains(&"Browser.getWindowForTarget"),
-        "Obscura must skip unsupported window bounds commands: {sent_methods:?}"
+        "Lightpanda must skip unsupported window bounds commands: {sent_methods:?}"
     );
     assert!(
         sent_methods.contains(&"Runtime.evaluate"),
-        "Obscura must verify timezone override via JS readback: {sent_methods:?}"
+        "Lightpanda must verify timezone override via JS readback: {sent_methods:?}"
     );
 }
 

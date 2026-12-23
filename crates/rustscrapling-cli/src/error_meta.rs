@@ -74,7 +74,6 @@ const VALUE_TAKING_FLAGS: &[&str] = &[
     "--max-chars",
     "--min-confidence",
     "--name",
-    "--obscura-path",
     "--only-main-content",
     "--out",
     "--output",
@@ -729,7 +728,6 @@ fn attempts_include_browser(error_obj: &Map<String, Value>) -> bool {
                     .and_then(Value::as_str)
                     .is_some_and(|tier| {
                         tier.eq_ignore_ascii_case("browser")
-                            || tier.eq_ignore_ascii_case("obscura")
                             || tier.eq_ignore_ascii_case("chrome")
                             || tier.eq_ignore_ascii_case("stealth")
                             || tier.eq_ignore_ascii_case("cdp")
@@ -1050,20 +1048,8 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
             }
         }
 
-        "browser_missing" => {
-            if contains_ascii_ignore_case(message, "chrome") {
-                Some(String::from("rustscrapling install chrome"))
-            } else {
-                Some(String::from("rustscrapling install obscura"))
-            }
-        }
-
-        "unavailable" | "browser_unavailable" => {
-            if contains_ascii_ignore_case(message, "chrome") {
-                Some(String::from("rustscrapling install chrome"))
-            } else {
-                Some(String::from("rustscrapling install all"))
-            }
+        "browser_missing" | "unavailable" | "browser_unavailable" => {
+            Some(String::from("rustscrapling install chrome"))
         }
 
         "browser_sandbox_unavailable" | "browser" => Some(String::from("rustscrapling doctor")),
@@ -1099,13 +1085,7 @@ fn resolve_meta(error_obj: &Map<String, Value>, ctx: &InvocationContext<'_>) -> 
                 })
             }
         }
-        "browser_missing" => {
-            if contains_ascii_ignore_case(message, "chrome") {
-                Some(String::from("rscr install chrome"))
-            } else {
-                Some(String::from("rscr install obscura"))
-            }
-        }
+        "browser_missing" => Some(String::from("rscr install chrome")),
         "x_backend_unavailable" => Some(String::from("rscr source x doctor --probe")),
         "invalid_url" => {
             if let Some(cmd) = suggested_command.as_deref() {
@@ -1853,7 +1833,7 @@ mod tests {
                     "--tier",
                     "browser",
                 ],
-                "rscr install obscura",
+                "rscr install chrome",
                 "install_browser",
                 1,
             ),

@@ -1,4 +1,4 @@
-//! Track L4-05 (De-Obscura Pillar D): Zero-Leak CDP Stealth, Minimum-Jerk
+//! Zero-Leak CDP Stealth, Minimum-Jerk
 //! Human Input, and Fast-Exit Content Readiness tests & micro-benchmarks.
 
 use std::process::Command;
@@ -533,11 +533,11 @@ async function verifyStealth(platform, expectedVendorSub, expectedRendererSub) {
 }
 
 // ============================================================================
-// 4. Fast-Exit Content Readiness (Chrome vs Obscura & Late-Hydrated SPAs)
+// 4. Fast-Exit Content Readiness (Chrome vs an unknown server & Late-Hydrated SPAs)
 // ============================================================================
 
 #[test]
-fn chrome_fast_exit_avoids_obscura_8s_tax_while_catching_late_hydrated_spas() {
+fn chrome_fast_exit_avoids_the_8s_floor_while_catching_late_hydrated_spas() {
     // 1. Rich content exits immediately on Chrome (0 ms D-048 tax).
     let rich = PageActivity {
         text: Some(CHROME_RICH_FAST_EXIT_TEXT + 50),
@@ -613,10 +613,10 @@ fn chrome_fast_exit_avoids_obscura_8s_tax_while_catching_late_hydrated_spas() {
         ),
         FastExitVerdict::ExitSettled
     );
-    // Obscura preserves the full 8 s D-048 base floor on the same thin page.
+    // An unknown server keeps the full 8 s D-048 base floor on the same thin page.
     assert_eq!(
         evaluate_content_readiness(
-            BrowserBackend::Obscura,
+            BrowserBackend::External,
             Duration::from_secs(2),
             short_settled,
             Some(25),

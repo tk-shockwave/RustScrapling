@@ -1,13 +1,11 @@
-//! Browser backend abstraction and capability descriptors (De-Obscura Phase 2).
+//! Browser backend abstraction and capability descriptors.
 //!
-//! Isolates engine-specific workarounds (such as Obscura's D-048 8 s content
-//! wait floor, `#1721` synchronous-navigation hang probe tuning, and
+//! Isolates the workarounds an unknown CDP server may need (the D-048 8 s
+//! content wait floor, the synchronous-navigation hang probe, and
 //! `Emulation.setTimezoneOverride` silent-accept verification) behind an
 //! explicit [`BrowserBackend`] / [`BackendCapabilities`] descriptor so direct
-//! Chrome CDP sessions take the fast path without paying Obscura penalties.
+//! Chrome CDP sessions take the fast path without paying for them.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::content_wait::{ACTIVE_EXTENSION_GRACE, MAX_ACTIVE_CONTENT_WAIT_MS};
@@ -20,7 +18,7 @@ use crate::{CONTENT_WAIT_MS, READY_LOAD_GRACE, READY_POLL_INTERVAL};
 
 /// Quiet window (no in-flight data/script/stylesheet requests, no DOM/text
 /// mutations, no main-frame navigation) after which a direct Chrome session can
-/// exit thin-page `content_wait` early without paying Obscura's 8 s D-048 floor.
+/// exit thin-page `content_wait` early without paying the 8 s D-048 floor.
 /// Stays above `CHROME_SPA_HYDRATION_GRACE` (600 ms) so late-hydrated SPAs
 /// still have their full hydration window, while letting static/clean pages
 /// finish in <1.5 s end-to-end.
@@ -43,7 +41,7 @@ pub const EMPTY_PAGE_TEXT: u64 = 20;
 pub const CHROME_PENDING_NAV_PROBE_GRACE: Duration = Duration::from_secs(4);
 
 /// Consecutive probe timeouts before declaring a direct Chrome session
-/// unresponsive during `Page.navigate`. Slightly higher than Obscura's `#1721`
+/// unresponsive during `Page.navigate`. Slightly higher than the conservative
 /// threshold (6) to avoid false positives during heavy renderer GC/WASM pauses.
 pub const CHROME_UNRESPONSIVE_PROBE_LIMIT: u32 = 8;
 
@@ -74,9 +72,6 @@ pub const CHROME_ESTIMATED_RSS_MIB: u64 = 250;
 
 /// Estimated per-slot RSS weight (MiB) for an external Lightpanda 1.0 CDP session.
 pub const LIGHTPANDA_ESTIMATED_RSS_MIB: u64 = 40;
-
-/// Estimated per-slot RSS weight (MiB) for an Obscura session.
-pub const OBSCURA_ESTIMATED_RSS_MIB: u64 = 180;
 
 /// Conservative estimated per-slot RSS weight (MiB) for unknown/external CDP engines.
 pub const EXTERNAL_ESTIMATED_RSS_MIB: u64 = 250;
@@ -129,14 +124,12 @@ impl ChromeFallbackPolicy {
 pub enum BrowserBackend {
     /// Direct-drive Chromium / Chrome for Testing launched by RustScrapling.
     Chrome,
-    /// Obscura (`obscura serve`) CDP server (deprecated; opt-in only).
-    Obscura,
     /// Opt-in external Lightpanda 1.0 CDP server connected purely over CDP.
     /// Lightpanda is AGPL-3.0 and is never bundled, linked, or auto-downloaded.
     Lightpanda,
     /// Externally managed CDP endpoint attached via [`crate::BrowserClient::connect`].
-    /// Uses conservative capabilities so both Chrome and Obscura remote servers
-    /// work reliably without assumptions.
+    /// Uses conservative capabilities so any remote CDP server works without
+    /// assumptions.
     External,
     /// Extensible escape hatch for custom, embedded, or forked CDP engines.
     Custom(&'static str),
@@ -148,7 +141,6 @@ impl BrowserBackend {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Chrome => "chrome",
-            Self::Obscura => "obscura",
             Self::Lightpanda => "lightpanda",
             Self::External => "external",
             Self::Custom(name) => name,
@@ -160,7 +152,6 @@ impl BrowserBackend {
     pub const fn capabilities(self) -> BackendCapabilities {
         match self {
             Self::Chrome => BackendCapabilities::CHROME,
-            Self::Obscura => BackendCapabilities::OBSCURA,
             Self::Lightpanda => BackendCapabilities::LIGHTPANDA,
             Self::External | Self::Custom(_) => BackendCapabilities::CONSERVATIVE,
         }
@@ -179,7 +170,6 @@ impl BrowserBackend {
         match self {
             Self::Chrome => CHROME_ESTIMATED_RSS_MIB,
             Self::Lightpanda => LIGHTPANDA_ESTIMATED_RSS_MIB,
-            Self::Obscura => OBSCURA_ESTIMATED_RSS_MIB,
             Self::External | Self::Custom(_) => EXTERNAL_ESTIMATED_RSS_MIB,
         }
     }
@@ -189,9 +179,7 @@ impl BrowserBackend {
     pub const fn fallback_policy(self) -> ChromeFallbackPolicy {
         match self {
             Self::Lightpanda => ChromeFallbackPolicy::LIGHTPANDA_TO_CHROME,
-            Self::Chrome | Self::Obscura | Self::External | Self::Custom(_) => {
-                ChromeFallbackPolicy::NONE
-            }
+            Self::Chrome | Self::External | Self::Custom(_) => ChromeFallbackPolicy::NONE,
         }
     }
 
@@ -265,25 +253,24 @@ pub fn validate_lightpanda_cdp_url(url: &str) -> Result<String, String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackendCapabilities {
     /// Base post-load `content_wait` floor in milliseconds before an idle thin
-    /// page may stop waiting. Obscura keeps the full 8 s D-048 floor because it
-    /// can report network idle before an app's data fetch lands; Chrome sets
+    /// page may stop waiting. An unknown server keeps the full 8 s D-048 floor
+    /// because it can report network idle before an app's data fetch lands; Chrome sets
     /// this to `0` and uses [`Self::thin_page_quiet_exit`] instead.
     pub content_wait_base_ms: u64,
     /// Optional quiet period that allows an idle, non-mutating thin page to
     /// exit `content_wait` early without waiting out `CONTENT_WAIT_MS`.
     pub thin_page_quiet_exit: Option<Duration>,
     /// Whether `Page.navigate` may block synchronously until full document
-    /// `load` (Obscura) rather than replying upon navigation commit (Chrome).
+    /// `load` (some CDP servers) rather than replying upon navigation commit (Chrome).
     pub synchronous_navigate: bool,
     /// Delay before the first readiness probe while `Page.navigate` is pending.
     pub pending_nav_probe_grace: Duration,
     /// Consecutive full probe timeouts before aborting `Page.navigate` as
-    /// unresponsive (`h4ckf0r0day/obscura#1721`).
+    /// unresponsive.
     pub unresponsive_probe_limit: u32,
     /// Whether `Emulation.setTimezoneOverride` must be followed by a JS
     /// readback probe (`Intl.DateTimeFormat().resolvedOptions().timeZone`) to
-    /// guard against servers that return `Ok({})` while ignoring the override
-    /// (Obscura v0.2.7).
+    /// guard against servers that return `Ok({})` while ignoring the override.
     pub requires_timezone_verification: bool,
     /// Whether internal readiness and page-activity probes should run inside an
     /// anonymous isolated world (`Page.createIsolatedWorld` + `contextId`) to
@@ -317,22 +304,6 @@ impl BackendCapabilities {
         supports_window_bounds: true,
         supports_child_frame_auto_attach: true,
         supports_proxy_auth_fetch: true,
-    };
-
-    /// Capability profile for Obscura (`obscura serve`), isolating all D-048 /
-    /// `#1721` / v0.2.7 timezone workarounds without penalizing Chrome.
-    pub const OBSCURA: Self = Self {
-        content_wait_base_ms: CONTENT_WAIT_MS,
-        thin_page_quiet_exit: None,
-        synchronous_navigate: true,
-        pending_nav_probe_grace: PENDING_NAV_PROBE_GRACE,
-        unresponsive_probe_limit: UNRESPONSIVE_PROBE_LIMIT,
-        requires_timezone_verification: true,
-        supports_isolated_world: false,
-        fast_post_commit_readiness: false,
-        supports_window_bounds: false,
-        supports_child_frame_auto_attach: false,
-        supports_proxy_auth_fetch: false,
     };
 
     /// Fast, lightweight capability profile for an opt-in external Lightpanda 1.0
@@ -463,136 +434,10 @@ impl BackendCapabilities {
     }
 }
 
-/// Environment variable that explicitly opts in to automatic Obscura fallback
-/// (`1`, `true`, `yes`, or `on`, case-insensitive). Defaults to `false` now
-/// that Native Chrome has graduated over Obscura (`GRADUATED_OVER_OBSCURA`).
-pub const OBSCURA_ALLOW_FALLBACK_ENV: &str = "RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK";
-
-/// Structured event token emitted to stderr once per process when Obscura is
-/// explicitly invoked.
-pub const OBSCURA_DEPRECATION_EVENT: &str = "obscura_backend_deprecated";
-
-/// Current Obscura deprecation lifecycle phase (Phase B readiness: strictly
-/// opt-in only, telemetry-tracked, ready for removal).
-pub const OBSCURA_DEPRECATION_PHASE: &str = "phase_b_removal_ready";
-
-/// Planned removal milestone surfaced in Obscura deprecation telemetry.
-pub const OBSCURA_REMOVAL_TARGET: &str = "next_minor_release";
-
-static OBSCURA_DEPRECATION_EMITTED: AtomicBool = AtomicBool::new(false);
-static OBSCURA_OPT_IN_INVOCATIONS: AtomicU64 = AtomicU64::new(0);
-
-/// Structured Phase B deprecation telemetry snapshot for Obscura opt-in usage.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObscuraDeprecationTelemetry {
-    pub phase: &'static str,
-    pub removal_target: &'static str,
-    pub event: &'static str,
-    pub trigger: String,
-    pub invocations: u64,
-    pub fallback_env_allowed: bool,
-}
-
-/// Total number of explicit Obscura opt-in invocations observed in this process.
-#[inline]
-pub fn obscura_opt_in_invocations() -> u64 {
-    OBSCURA_OPT_IN_INVOCATIONS.load(Ordering::Relaxed)
-}
-
-/// Build a structured Phase B deprecation telemetry snapshot for diagnostics
-/// and migration tracking.
-pub fn obscura_deprecation_telemetry(trigger: &str) -> ObscuraDeprecationTelemetry {
-    ObscuraDeprecationTelemetry {
-        phase: OBSCURA_DEPRECATION_PHASE,
-        removal_target: OBSCURA_REMOVAL_TARGET,
-        event: OBSCURA_DEPRECATION_EVENT,
-        trigger: trigger.to_owned(),
-        invocations: obscura_opt_in_invocations(),
-        fallback_env_allowed: obscura_fallback_allowed(),
-    }
-}
-
-/// Enforce Phase B strict opt-in gate for Obscura execution.
-///
-/// Succeeds only when `--obscura-path` is explicitly provided or
-/// `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK=1` is set; otherwise returns a clear
-/// migration error message.
-pub fn require_obscura_opt_in(explicit_obscura_path: Option<&Path>) -> Result<(), &'static str> {
-    if obscura_fallback_allowed_for(explicit_obscura_path) {
-        Ok(())
-    } else {
-        Err("Obscura is deprecated (Phase B) and disabled by default; pass --obscura-path or set RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK=1 to opt in explicitly")
-    }
-}
-
-/// Unconditional default browser backend after Native Chrome graduation
-/// (Phase A/B Obscura Deprecation).
+/// The browser backend used when the caller names none.
 #[inline]
 pub const fn default_browser_backend() -> BrowserBackend {
     BrowserBackend::Chrome
-}
-
-/// Pure evaluation of whether Obscura fallback is enabled given an explicit
-/// `--obscura-path` flag and the raw `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK`
-/// environment value. Defaults to `false` when neither is set.
-#[inline]
-pub fn is_obscura_fallback_enabled(explicit_obscura_path: bool, env_value: Option<&str>) -> bool {
-    explicit_obscura_path || crate::sandbox::parse_env_opt_in(env_value)
-}
-
-/// Returns `true` ONLY when `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK` is
-/// explicitly set to a truthy value (`1`, `true`, `yes`, `on`, case-insensitive).
-///
-/// Defaults to `false` so Native Chrome is unconditionally the default browser
-/// engine and automatic Obscura fallback/probing is skipped on the hot path.
-#[inline]
-pub fn obscura_fallback_allowed() -> bool {
-    crate::sandbox::parse_env_opt_in(std::env::var(OBSCURA_ALLOW_FALLBACK_ENV).ok().as_deref())
-}
-
-/// Returns `true` when Obscura is explicitly opted in either via an explicit
-/// `--obscura-path` argument or `RUSTSCRAPLING_ALLOW_OBSCURA_FALLBACK=1`.
-#[inline]
-pub fn obscura_fallback_allowed_for(explicit_obscura_path: Option<&Path>) -> bool {
-    explicit_obscura_path.is_some() || obscura_fallback_allowed()
-}
-
-/// Format the structured deprecation notice emitted to stderr when Obscura is
-/// explicitly invoked. Never written to stdout so JSON/Markdown output stays clean.
-pub fn format_obscura_deprecation_notice(trigger: &str) -> String {
-    format!(
-        "rustscrapling: [DEPRECATED] event={OBSCURA_DEPRECATION_EVENT} phase={OBSCURA_DEPRECATION_PHASE} removal_target={OBSCURA_REMOVAL_TARGET} trigger={trigger} message=\"Native Chrome has graduated over Obscura as the default browser engine; automatic Obscura fallback is disabled by default. Migrate off --obscura-path and {OBSCURA_ALLOW_FALLBACK_ENV}.\""
-    )
-}
-
-fn emit_deprecation_with_flag(
-    flag: &AtomicBool,
-    counter: &AtomicU64,
-    trigger: &str,
-    emit: impl FnOnce(&str),
-) -> bool {
-    counter.fetch_add(1, Ordering::Relaxed);
-    if flag.swap(true, Ordering::Relaxed) {
-        return false;
-    }
-    let notice = format_obscura_deprecation_notice(trigger);
-    emit(&notice);
-    true
-}
-
-/// Emit a structured one-time Obscura deprecation notice to stderr (never
-/// stdout) and increment the process-wide Phase B opt-in invocation counter.
-/// Returns `true` on the first emission in this process and `false` on
-/// subsequent calls.
-pub fn emit_obscura_deprecation_notice_once(trigger: &str) -> bool {
-    emit_deprecation_with_flag(
-        &OBSCURA_DEPRECATION_EMITTED,
-        &OBSCURA_OPT_IN_INVOCATIONS,
-        trigger,
-        |notice| {
-            eprintln!("{notice}");
-        },
-    )
 }
 
 #[cfg(test)]
@@ -600,9 +445,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chrome_capabilities_isolate_obscura_workarounds() {
+    fn chrome_capabilities_skip_the_conservative_workarounds() {
         let chrome = BrowserBackend::Chrome.capabilities();
-        let obscura = BrowserBackend::Obscura.capabilities();
+        let external = BrowserBackend::External.capabilities();
 
         assert_eq!(chrome.content_wait_base_ms, 0);
         assert_eq!(chrome.thin_page_quiet_exit, Some(CHROME_THIN_PAGE_QUIET));
@@ -613,14 +458,11 @@ mod tests {
         assert!(chrome.supports_child_frame_auto_attach);
         assert!(chrome.supports_proxy_auth_fetch);
 
-        assert_eq!(obscura.content_wait_base_ms, CONTENT_WAIT_MS);
-        assert_eq!(obscura.thin_page_quiet_exit, None);
-        assert!(obscura.synchronous_navigate);
-        assert!(obscura.requires_timezone_verification);
-        assert!(!obscura.supports_isolated_world);
-        assert!(!obscura.supports_window_bounds);
-        assert!(!obscura.supports_child_frame_auto_attach);
-        assert!(!obscura.supports_proxy_auth_fetch);
+        assert_eq!(external.content_wait_base_ms, CONTENT_WAIT_MS);
+        assert_eq!(external.thin_page_quiet_exit, None);
+        assert!(external.synchronous_navigate);
+        assert!(external.requires_timezone_verification);
+        assert!(!external.supports_isolated_world);
     }
 
     #[test]
@@ -630,7 +472,6 @@ mod tests {
         for (backend, enabled, timing) in [
             (BrowserBackend::Chrome, true, fast),
             (BrowserBackend::Lightpanda, true, fast),
-            (BrowserBackend::Obscura, false, slow),
             (BrowserBackend::External, false, slow),
             (BrowserBackend::Custom("servo-cdp"), false, slow),
         ] {
@@ -650,17 +491,17 @@ mod tests {
     #[test]
     fn chrome_exits_thin_page_wait_early_when_idle_and_quiet() {
         let chrome = BrowserBackend::Chrome.capabilities();
-        let obscura = BrowserBackend::Obscura.capabilities();
+        let external = BrowserBackend::External.capabilities();
 
         // At 2s with no in-flight requests and 1.5s quiet: Chrome exits early,
-        // while Obscura keeps waiting for the full 8s D-048 base window.
+        // while an unknown server keeps the full 8s D-048 base window.
         assert!(!chrome.should_extend_content_wait(
             Some(45),
             Duration::from_secs(2),
             false,
             CHROME_THIN_PAGE_QUIET,
         ));
-        assert!(obscura.should_extend_content_wait(
+        assert!(external.should_extend_content_wait(
             Some(45),
             Duration::from_secs(2),
             false,
@@ -700,11 +541,11 @@ mod tests {
     }
 
     #[test]
-    fn pending_nav_timing_differs_between_chrome_and_obscura() {
+    fn pending_nav_timing_differs_between_chrome_and_external() {
         let chrome_timing = BrowserBackend::Chrome
             .capabilities()
             .pending_nav_timing(true);
-        let obscura_timing = BrowserBackend::Obscura
+        let external_timing = BrowserBackend::External
             .capabilities()
             .pending_nav_timing(true);
 
@@ -713,12 +554,12 @@ mod tests {
             chrome_timing.unresponsive_probe_limit,
             CHROME_UNRESPONSIVE_PROBE_LIMIT
         );
-        assert_eq!(obscura_timing.probe_grace, PENDING_NAV_PROBE_GRACE);
+        assert_eq!(external_timing.probe_grace, PENDING_NAV_PROBE_GRACE);
         assert_eq!(
-            obscura_timing.unresponsive_probe_limit,
+            external_timing.unresponsive_probe_limit,
             UNRESPONSIVE_PROBE_LIMIT
         );
-        assert_eq!(obscura_timing, PendingNavTiming::DEFAULT);
+        assert_eq!(external_timing, PendingNavTiming::DEFAULT);
     }
 
     #[test]
@@ -734,63 +575,11 @@ mod tests {
     }
 
     #[test]
-    fn obscura_fallback_gate_defaults_false_and_honors_explicit_opt_in() {
-        // Default path never auto-selects Obscura.
-        assert!(!is_obscura_fallback_enabled(false, None));
-        assert!(!is_obscura_fallback_enabled(false, Some("")));
-        assert!(!is_obscura_fallback_enabled(false, Some("0")));
-        assert!(!is_obscura_fallback_enabled(false, Some("false")));
-        assert!(!is_obscura_fallback_enabled(false, Some("no")));
-        assert!(!is_obscura_fallback_enabled(false, Some("off")));
-
-        // Explicit env opt-in works cleanly.
-        assert!(is_obscura_fallback_enabled(false, Some("1")));
-        assert!(is_obscura_fallback_enabled(false, Some("true")));
-        assert!(is_obscura_fallback_enabled(false, Some("YES")));
-        assert!(is_obscura_fallback_enabled(false, Some(" on ")));
-
-        // Explicit --obscura-path always works cleanly regardless of env var.
-        assert!(is_obscura_fallback_enabled(true, None));
-        assert!(is_obscura_fallback_enabled(true, Some("0")));
-        assert!(obscura_fallback_allowed_for(Some(Path::new(
-            "/tmp/obscura"
-        ))));
-    }
-
-    #[test]
-    fn obscura_deprecation_notice_is_structured_and_emits_once() {
-        let flag = AtomicBool::new(false);
-        let counter = AtomicU64::new(0);
-        let mut emitted = Vec::new();
-        assert!(emit_deprecation_with_flag(
-            &flag,
-            &counter,
-            "explicit_obscura_path",
-            |msg| emitted.push(msg.to_owned()),
-        ));
-        assert!(!emit_deprecation_with_flag(
-            &flag,
-            &counter,
-            "explicit_obscura_path",
-            |msg| emitted.push(msg.to_owned()),
-        ));
-        assert_eq!(counter.load(Ordering::Relaxed), 2);
-        assert_eq!(emitted.len(), 1);
-        assert!(emitted[0].contains("[DEPRECATED]"));
-        assert!(emitted[0].contains("event=obscura_backend_deprecated"));
-        assert!(emitted[0].contains("phase=phase_b_removal_ready"));
-        assert!(emitted[0].contains("removal_target=next_minor_release"));
-        assert!(emitted[0].contains("trigger=explicit_obscura_path"));
-        assert!(emitted[0].contains(OBSCURA_ALLOW_FALLBACK_ENV));
-    }
-
-    #[test]
     fn lightpanda_backend_is_external_cdp_only_with_chrome_fallback_policy() {
         let lp = BrowserBackend::Lightpanda;
         assert_eq!(lp.name(), "lightpanda");
         assert!(lp.is_external_cdp_only());
         assert!(!BrowserBackend::Chrome.is_external_cdp_only());
-        assert!(!BrowserBackend::Obscura.is_external_cdp_only());
         assert!(BrowserBackend::External.is_external_cdp_only());
 
         assert_eq!(lp.estimated_rss_mib(), LIGHTPANDA_ESTIMATED_RSS_MIB);
@@ -804,7 +593,6 @@ mod tests {
         assert!(lp.should_fallback_to_chrome_on_waf_or_render_gap());
         assert!(should_fallback_to_chrome_on_waf_or_render_gap(lp));
         assert!(!BrowserBackend::Chrome.should_fallback_to_chrome_on_waf_or_render_gap());
-        assert!(!BrowserBackend::Obscura.should_fallback_to_chrome_on_waf_or_render_gap());
         assert_eq!(
             lp.fallback_policy(),
             ChromeFallbackPolicy::LIGHTPANDA_TO_CHROME
@@ -854,16 +642,5 @@ mod tests {
         assert!(validate_lightpanda_cdp_url("").is_err());
         assert!(validate_lightpanda_cdp_url("ftp://127.0.0.1:9222").is_err());
         assert!(validate_lightpanda_cdp_url("http://:9222").is_err());
-    }
-
-    #[test]
-    fn obscura_phase_b_telemetry_and_strict_opt_in_gate() {
-        let telemetry = obscura_deprecation_telemetry("unit_test");
-        assert_eq!(telemetry.phase, OBSCURA_DEPRECATION_PHASE);
-        assert_eq!(telemetry.removal_target, OBSCURA_REMOVAL_TARGET);
-        assert_eq!(telemetry.event, OBSCURA_DEPRECATION_EVENT);
-        assert_eq!(telemetry.trigger, "unit_test");
-
-        assert!(require_obscura_opt_in(Some(Path::new("/usr/local/bin/obscura"))).is_ok());
     }
 }

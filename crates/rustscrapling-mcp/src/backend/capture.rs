@@ -2,51 +2,6 @@
 
 use super::*;
 
-/// One engine's capture of the page, before it is rendered for the caller.
-pub(super) struct Capture {
-    pub(super) status: Option<u16>,
-    pub(super) final_url: String,
-    pub(super) body: String,
-}
-
-/// A failed capture, and whether another engine could plausibly serve it.
-pub(super) struct CaptureFailure {
-    pub(super) error: BackendError,
-    /// Why the ladder would retry, recorded in the note.
-    pub(super) reason: FallbackReason,
-    /// False when the failure is the caller's request or the destination policy
-    /// (D-027), which a second browser would repeat.
-    pub(super) escalate: bool,
-}
-
-impl CaptureFailure {
-    pub(super) fn new(error: BackendError, reason: FallbackReason, escalate: bool) -> Self {
-        Self {
-            error,
-            reason,
-            escalate,
-        }
-    }
-
-    /// Classify a CDP failure by the ladder's own retry kinds. Only a
-    /// challenge the solver could not clear and an engine that cannot start
-    /// go to the other engine; a timeout or a navigation error stays the
-    /// primary's answer (D-041).
-    pub(super) fn from_backend(error: BackendError) -> Self {
-        let (reason, escalate) = match error.kind.as_str() {
-            "blocked" => (FallbackReason::Blocked, true),
-            "timeout" => (FallbackReason::Timeout, false),
-            "browser_unavailable" => (FallbackReason::Unavailable, true),
-            _ => (FallbackReason::Error, false),
-        };
-        Self {
-            error,
-            reason,
-            escalate,
-        }
-    }
-}
-
 pub(super) struct Fetched {
     pub(super) body: String,
     pub(super) final_url: String,

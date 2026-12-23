@@ -14,7 +14,7 @@ pub(super) fn window_size_switch() -> String {
     )
 }
 
-/// A launched browser (Chrome, or Obscura and, on Linux, its workers) must not
+/// A launched browser (Chrome, or Lightpanda) must not
 /// outlive the process that owns it. `kill_on_drop` only runs when this
 /// process unwinds normally; a caller's timeout (SIGTERM), a crash or a test
 /// binary that exits with the client still alive would leave the browser
@@ -79,9 +79,8 @@ pub(super) fn validate_proxy(proxy: Option<&str>) -> Result<(), BrowserError> {
 /// A caller-supplied proxy is refused in combination with the guard: the proxy
 /// resolves the destination itself, so the checked addresses would not be the
 /// ones dialled (D-024). The launched browsers use the guard's peer-owner gate:
-/// Chrome's `--proxy-server` cannot carry credentials, and the pinned Obscura
-/// build does not send `Proxy-Authorization` for plain-http requests (see
-/// `docs/DECISIONS.md` D-027). [`NetGuard::with_proxy_token`] stays available
+/// Chrome's `--proxy-server` cannot carry credentials (see `docs/DECISIONS.md`
+/// D-027). [`NetGuard::with_proxy_token`] stays available
 /// for callers whose client can send proxy credentials.
 pub(super) async fn start_net_guard(
     guard: &Option<NetGuard>,
@@ -152,40 +151,13 @@ pub(super) async fn private_temp_dir() -> Result<PathBuf, BrowserError> {
     ))
 }
 
-/// `obscura serve --ready-file` atomically writes
-/// `{"pid":..,"host":"127.0.0.1","port":N,"websocket_path":"/devtools/browser"}`
-/// once V8 is initialized and the port is bound.
-/// Startup polling backoff shared by the Obscura / Chrome ready waits:
+/// Startup polling backoff of the Chrome ready wait:
 /// start at 5 ms and double up to the 100 ms cadence (5, 10, 20, 40, 80, 100 ms)
-/// so a ready `DevToolsActivePort` / `ready.json` is detected faster on cold
+/// so a ready `DevToolsActivePort` is detected faster on cold
 /// launch without busy-spinning for the whole wait.
 pub(super) fn startup_poll_interval(attempt: usize) -> Duration {
     let shift = attempt.min(5) as u32;
     Duration::from_millis((5u64 << shift).min(100))
-}
-
-pub(super) async fn read_obscura_ready_file(
-    path: &Path,
-    child: &mut Child,
-) -> Result<String, BrowserError> {
-    for attempt in 0..160 {
-        if let Ok(contents) = tokio::fs::read_to_string(path).await {
-            if let Some(endpoint) = parse_obscura_ready(&contents) {
-                return Ok(endpoint);
-            }
-        }
-        if child
-            .try_wait()
-            .map_err(|e| BrowserError::Io(e.to_string()))?
-            .is_some()
-        {
-            return Err(BrowserError::Io(
-                "Obscura exited before opening a CDP port".into(),
-            ));
-        }
-        sleep(startup_poll_interval(attempt)).await;
-    }
-    Err(BrowserError::Timeout("Obscura ready file".into()))
 }
 
 /// Lightpanda names the port it bound in its `server running` log line. The
@@ -231,20 +203,6 @@ pub(super) fn parse_lightpanda_ready(line: &str) -> Option<String> {
         .find_map(|field| field.strip_prefix("address="))?;
     let address: std::net::SocketAddr = address.parse().ok()?;
     (address.port() != 0).then(|| format!("ws://{address}/"))
-}
-
-pub(super) fn parse_obscura_ready(contents: &str) -> Option<String> {
-    let ready: Value = serde_json::from_str(contents).ok()?;
-    let port = u16::try_from(ready.get("port")?.as_u64()?).ok()?;
-    let path = ready
-        .get("websocket_path")
-        .and_then(Value::as_str)
-        .unwrap_or("/devtools/browser");
-    if port == 0 || !path.starts_with("/devtools/browser") {
-        return None;
-    }
-    // Always connect over loopback; the server was told to bind there.
-    Some(format!("ws://127.0.0.1:{port}{path}"))
 }
 
 /// The last bytes Chrome wrote to stderr, kept so a launch that never opens

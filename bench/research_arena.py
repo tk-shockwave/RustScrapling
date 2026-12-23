@@ -27,6 +27,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -42,20 +43,278 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
-
-from obscura_arena import (  # noqa: E402
-    DEFAULT_MIN_MEANINGFUL_CHARS,
-    DEFAULT_TARGETS_PATH,
-    FAILURE_TAXONOMY,
-    classify_failure_category,
-    discover_binary,
-    evaluate_effective_yield,
-)
-
+REPO = HERE.parent
+DEFAULT_TARGETS_PATH = HERE / "loop4_targets.toml"
 SCHEMA_VERSION = "rustscrapling-research-arena/2"
 DEFAULT_RUSTXNG_URL = "http://127.0.0.1:19104"
+DEFAULT_MIN_MEANINGFUL_CHARS = 500
+
+FAILURE_TAXONOMY: tuple[str, ...] = (
+    "bot_wall",
+    "soft_404",
+    "thin_content",
+    "timeout",
+    "http_error",
+    "unavailable",
+)
+
+DEFAULT_BOT_WALL_MARKERS: tuple[str, ...] = (
+    "just a moment",
+    "verify you are human",
+    "checking your browser",
+    "enable javascript and cookies to continue",
+    "attention required",
+    "access denied",
+    "vercel security checkpoint",
+    "request blocked",
+    "whoa there, pardner",
+    "you've been blocked by network security",
+    "please turn javascript on and reload the page",
+    "cf-browser-verification",
+    "hcaptcha",
+    "recaptcha",
+    "waf challenge",
+    "(waf:",
+)
+
+DEFAULT_SOFT_404_MARKERS: tuple[str, ...] = (
+    "page not found",
+    "404 not found",
+    "404 error",
+    "we couldn't find that page",
+    "this page could not be found",
+    "the requested url was not found",
+    "sorry, we couldn't find",
+    "お探しのページは見つかりませんでした",
+    "ページが見つかりません",
+)
+
+_WS_RE = re.compile(r"\s+")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+@dataclass(frozen=True)
+class ArenaTarget:
+    id: str
+    category: str
+    label: str
+    url: str
+    expected_text: str = ""
+    min_text_chars: int = DEFAULT_MIN_MEANINGFUL_CHARS
+    primary_source: bool = True
+    needs_js: bool = False
+    timeout_s: int = 30
+    blocked_markers: tuple[str, ...] = ()
+    pass_markers: tuple[str, ...] = ()
+
+
+def load_targets(
+    path: Path = DEFAULT_TARGETS_PATH,
+    *,
+    categories: list[str] | None = None,
+    ids: list[str] | None = None,
+    limit: int | None = None,
+) -> tuple[list[ArenaTarget], dict[str, Any]]:
+    with path.open("rb") as fh:
+        raw = tomllib.load(fh)
+    meta = {
+        "schema_version": raw.get("schema_version", 1),
+        "suite": raw.get("suite", "loop4-research-arena"),
+        "min_meaningful_chars": int(raw.get("min_meaningful_chars", DEFAULT_MIN_MEANINGFUL_CHARS)),
+    }
+    targets: list[ArenaTarget] = []
+    for item in raw.get("targets", []):
+        targets.append(
+            ArenaTarget(
+                id=str(item["id"]),
+                category=str(item["category"]),
+                label=str(item["label"]),
+                url=str(item["url"]),
+                expected_text=str(item.get("expected_text", "")),
+                min_text_chars=int(item.get("min_text_chars", meta["min_meaningful_chars"])),
+                primary_source=bool(item.get("primary_source", True)),
+                needs_js=bool(item.get("needs_js", False)),
+                timeout_s=int(item.get("timeout_s", 30)),
+                blocked_markers=tuple(item.get("blocked_markers", ())),
+                pass_markers=tuple(item.get("pass_markers", ())),
+            )
+        )
+    if categories:
+        cat_set = {c.strip() for c in categories if c.strip()}
+        targets = [t for t in targets if t.category in cat_set]
+    if ids:
+        id_set = {i.strip() for i in ids if i.strip()}
+        targets = [t for t in targets if t.id in id_set]
+    if limit is not None and limit > 0:
+        targets = targets[:limit]
+    return targets, meta
+
+
+def meaningful_char_count(text: str, markdown: str = "") -> int:
+    basis = markdown.strip() if markdown and markdown.strip() else text.strip()
+    if not basis:
+        return 0
+    cleaned = _HTML_TAG_RE.sub(" ", basis)
+    normalized = _WS_RE.sub(" ", cleaned).strip()
+    return len(normalized)
+
+
+def detect_bot_wall(
+    text: str,
+    *,
+    blocked_markers: tuple[str, ...] = (),
+    pass_markers: tuple[str, ...] = (),
+) -> tuple[bool, str | None]:
+    lowered = text.lower()
+    if pass_markers and any(m.lower() in lowered for m in pass_markers):
+        return False, None
+    combined = list(blocked_markers) + list(DEFAULT_BOT_WALL_MARKERS)
+    for marker in combined:
+        if marker and marker.lower() in lowered:
+            return True, marker
+    return False, None
+
+
+def detect_soft_404(
+    text: str,
+    *,
+    pass_markers: tuple[str, ...] = (),
+    meaningful_chars: int = 0,
+    threshold: int = DEFAULT_MIN_MEANINGFUL_CHARS,
+) -> tuple[bool, str | None]:
+    lowered = text.lower()
+    if pass_markers and any(m.lower() in lowered for m in pass_markers):
+        return False, None
+    # Long real articles may mention "404" or "page not found" in passing.
+    if meaningful_chars >= max(threshold * 3, 1500):
+        return False, None
+    for marker in DEFAULT_SOFT_404_MARKERS:
+        if marker in lowered:
+            return True, marker
+    return False, None
+
+
+def classify_failure_category(
+    *,
+    effective_yield: bool,
+    available: bool = True,
+    is_bot_wall: bool = False,
+    is_soft_404: bool = False,
+    failure_reason: str | None = None,
+) -> str | None:
+    """Classify a failed trial into the 6-bucket failure taxonomy."""
+    if effective_yield:
+        return None
+    reason = (failure_reason or "").lower()
+    if not available or reason == "backend_unavailable":
+        return "unavailable"
+    if reason == "timeout" or "timeout" in reason:
+        return "timeout"
+    if is_bot_wall or reason.startswith("bot_wall:"):
+        return "bot_wall"
+    if is_soft_404 or reason.startswith("soft_404:"):
+        return "soft_404"
+    if reason.startswith(("short_content:", "thin_content:")):
+        return "thin_content"
+    return "http_error"
+
+
+def evaluate_effective_yield(
+    *,
+    http_status: int | None,
+    text: str,
+    markdown: str = "",
+    target: ArenaTarget | None = None,
+    min_meaningful_chars: int = DEFAULT_MIN_MEANINGFUL_CHARS,
+) -> dict[str, Any]:
+    """Evaluate Effective Primary Source Yield: 200 OK AND non-bot-wall AND non-soft-404 AND >= min chars."""
+    combined_text = "\n".join(part for part in (text, markdown) if part)
+    blocked_markers = target.blocked_markers if target else ()
+    pass_markers = target.pass_markers if target else ()
+    is_wall, wall_marker = detect_bot_wall(
+        combined_text,
+        blocked_markers=blocked_markers,
+        pass_markers=pass_markers,
+    )
+    chars = meaningful_char_count(text, markdown)
+    if target is not None and min_meaningful_chars == DEFAULT_MIN_MEANINGFUL_CHARS:
+        threshold = max(1, int(target.min_text_chars))
+    else:
+        threshold = max(1, int(min_meaningful_chars))
+    is_soft_404, soft_404_marker = detect_soft_404(
+        combined_text,
+        pass_markers=pass_markers,
+        meaningful_chars=chars,
+        threshold=threshold,
+    )
+
+    if http_status != 200:
+        reason = f"http_{http_status}" if http_status is not None else "no_http_status"
+        ok = False
+    elif is_wall:
+        reason = f"bot_wall:{wall_marker}"
+        ok = False
+    elif is_soft_404:
+        reason = f"soft_404:{soft_404_marker}"
+        ok = False
+    elif chars < threshold:
+        reason = f"short_content:{chars}<{threshold}"
+        ok = False
+    else:
+        reason = None
+        ok = True
+
+    failure_category = classify_failure_category(
+        effective_yield=ok,
+        available=True,
+        is_bot_wall=is_wall,
+        is_soft_404=is_soft_404,
+        failure_reason=reason,
+    )
+
+    return {
+        "effective_yield": ok,
+        "is_bot_wall": is_wall,
+        "bot_wall_marker": wall_marker,
+        "is_soft_404": is_soft_404,
+        "soft_404_marker": soft_404_marker,
+        "meaningful_chars": chars,
+        "failure_reason": reason,
+        "failure_category": failure_category,
+    }
+
+
+def discover_binary(explicit_bin: str | None = None) -> str:
+    if explicit_bin:
+        return explicit_bin
+    env_bin = os.environ.get("RUSTSCRAPLING_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    release_candidates: list[Path] = []
+    cargo_target_dir = os.environ.get("CARGO_TARGET_DIR")
+    if cargo_target_dir:
+        release_candidates.extend(
+            (
+                Path(cargo_target_dir) / "release" / "rustscrapling",
+                Path(cargo_target_dir) / "release" / "rscr",
+            )
+        )
+    release_candidates.extend(
+        (
+            Path.home() / ".cache" / "rs-target" / "rustscrapling" / "release" / "rustscrapling",
+            REPO / "target" / "release" / "rustscrapling",
+            REPO / "target" / "release" / "rscr",
+        )
+    )
+    for cand in release_candidates:
+        if cand.is_file():
+            return str(cand)
+    for name in ("rscr", "rustscrapling"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return "rscr"
+
 
 PRIMARY_DOMAIN_SUFFIXES: tuple[str, ...] = (
     ".edu",

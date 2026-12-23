@@ -4,7 +4,7 @@ name: G-13 reproducible build and clean install
 #   * release-build (two jobs, two runners, two checkout directories) and
 #     compare: the same commit must produce a byte-identical release binary;
 #   * clean-install (ubuntu:24.04 and debian:12 containers): the installation,
-#     local file, localhost HTTP and Obscura browser steps are executed exactly
+#     local file, localhost HTTP and browser steps are executed exactly
 #     as they are written in README.md (scripts/readme_steps.py extracts them);
 #   * docs-consistency: README/CLI-help/MCP-schema checks against the built
 #     binary (scripts/check_docs_cli_schema.py).
@@ -215,12 +215,14 @@ jobs:
             --heading "Verify the installation" > /tmp/step-verify.sh
           chown builder /tmp/step-verify.sh
           su - builder -c "bash -eu /tmp/step-verify.sh"
-      - name: Run the README browser (Obscura) block
+      - name: Run the README browser block
+        # Docker denies the user namespaces Chrome's sandbox needs, so the sandbox
+        # is off here and only here; the page is our own localhost page.
         run: |
           python3 -B scripts/readme_steps.py README.md \
-            --heading "Optional browser tier (Obscura)" > /tmp/step-browser.sh
+            --heading "Optional browser tier" > /tmp/step-browser.sh
           chown builder /tmp/step-browser.sh
-          su - builder -c "bash -eu /tmp/step-browser.sh"
+          su - builder -c "RUSTSCRAPLING_CHROME_NO_SANDBOX=1 bash -eu /tmp/step-browser.sh"
       - name: Record the versions used by the clean install
         run: |
           su - builder -c 'rustc -V; rustscrapling --version' | tee "$GITHUB_STEP_SUMMARY"

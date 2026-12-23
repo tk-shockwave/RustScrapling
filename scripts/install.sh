@@ -1,15 +1,13 @@
 #!/bin/sh
 # Install RustScrapling from a GitHub Release (Linux x86_64/arm64, macOS arm64)
-# and optionally install Obscura (default browser) and Chrome for Testing
-# (Cloudflare tier). Writes only under your home directory; never uses sudo.
+# and Chrome for Testing for pages that need a browser. Writes only under your
+# home directory; never uses sudo.
 #
 #   curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --no-browser
-#   curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --with-chrome
 #
 # Flags:
-#   --no-browser          Skip installing Obscura (~75 MB); HTTP/PDF/MCP still work
-#   --with-chrome         Also install Chrome for Testing (Cloudflare challenges)
+#   --no-browser          Skip Chrome for Testing (~200 MB); HTTP/PDF/MCP still work
 #   --version <TAG>       Release tag such as v0.1.1 (default: latest)
 #   --dir <PATH>          Installation directory (default: ~/.local/bin)
 #   -h, --help            Print this help and exit
@@ -17,8 +15,7 @@
 # Environment:
 #   RUSTSCRAPLING_VERSION           release tag such as v0.1.1 (default: latest)
 #   RUSTSCRAPLING_INSTALL_DIR       where the binary goes (default: ~/.local/bin)
-#   RUSTSCRAPLING_SKIP_BROWSER      set to 1 to skip Obscura installation
-#   RUSTSCRAPLING_WITH_CHROME       set to 1 to also install Chrome for Testing
+#   RUSTSCRAPLING_SKIP_BROWSER      set to 1 to skip Chrome for Testing
 #   RUSTSCRAPLING_RELEASE_BASE_URL  replaces .../RustScrapling/releases (mirror, tests)
 #
 # The archive is checked against the release's SHA256SUMS, and the binary must
@@ -31,7 +28,7 @@ fail() {
 }
 
 usage() {
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 download() {
@@ -88,12 +85,8 @@ main() {
   version=${RUSTSCRAPLING_VERSION:-latest}
   directory=${RUSTSCRAPLING_INSTALL_DIR:-$HOME/.local/bin}
   skip_browser=0
-  with_chrome=0
   if is_truthy "${RUSTSCRAPLING_SKIP_BROWSER:-}"; then
     skip_browser=1
-  fi
-  if is_truthy "${RUSTSCRAPLING_WITH_CHROME:-}"; then
-    with_chrome=1
   fi
 
   while [ $# -gt 0 ]; do
@@ -102,8 +95,7 @@ main() {
         skip_browser=1
         shift
         ;;
-      --with-chrome)
-        with_chrome=1
+      --with-chrome) # what older instructions say; Chrome is the default now
         shift
         ;;
       --version)
@@ -204,15 +196,10 @@ main() {
   fi
 
   if [ "$skip_browser" -eq 0 ]; then
-    "$directory/rustscrapling" install obscura ||
-      fail "rustscrapling is installed, but Obscura is not; fix the error above and run: $directory/rustscrapling install obscura"
-  else
-    echo "Skipped Obscura installation (--no-browser). Run \`rustscrapling install obscura\` later to enable browser rendering."
-  fi
-
-  if [ "$with_chrome" -eq 1 ]; then
     "$directory/rustscrapling" install chrome ||
-      fail "rustscrapling is installed, but Chrome for Testing is not; run: $directory/rustscrapling install chrome"
+      fail "rustscrapling is installed, but Chrome for Testing is not; fix the error above and run: $directory/rustscrapling install chrome"
+  else
+    echo "Skipped Chrome for Testing (--no-browser). Run \`rustscrapling install chrome\` later to enable browser rendering."
   fi
 
   print_path_hint "$directory"

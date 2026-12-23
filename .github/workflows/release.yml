@@ -225,8 +225,7 @@ jobs:
       - name: Smoke test
         run: |
           target/release/rustscrapling --version
-          target/release/rustscrapling install obscura --dry-run --dir target/release-smoke/browsers
-          target/release/rustscrapling install all --dry-run --dir target/release-smoke/browsers
+          target/release/rustscrapling install --dry-run --dir target/release-smoke/browsers
       - name: Third-party licenses
         run: |
           mkdir -p target/release-smoke
@@ -366,6 +365,8 @@ jobs:
         with:
           name: release-assets
           path: dist
+      - name: Allow the Chrome sandbox for binaries outside /opt (Ubuntu 24.04 AppArmor)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install from a local copy of the release (no extra apt packages), then render a page
         run: |
           releases="$RUNNER_TEMP/releases"
@@ -376,15 +377,15 @@ jobs:
           python3 -m http.server 8761 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" &
           printf '<html><body><main><h1>Install E2E</h1><p id="js"></p><script>document.getElementById("js").textContent="rendered-by-js"</script></main></body></html>' > "$RUNNER_TEMP/site/index.html"
           sleep 2
-          # Verify --no-browser skips Obscura cleanly.
+          # Verify --no-browser skips the browser cleanly.
           RUSTSCRAPLING_RELEASE_BASE_URL=http://127.0.0.1:8760 sh scripts/install.sh --no-browser --dir "$RUNNER_TEMP/nobrowser"
           "$RUNNER_TEMP/nobrowser/rustscrapling" --version
-          # Full default install with Obscura.
+          # Full default install with Chrome for Testing.
           export HOME="$RUNNER_TEMP/home"
           mkdir -p "$HOME"
           RUSTSCRAPLING_RELEASE_BASE_URL=http://127.0.0.1:8760 sh scripts/install.sh
-          # No --obscura-path: the installed Obscura has to be found by itself.
-          out="$(env -u RUSTSCRAPLING_OBSCURA_PATH timeout 120 "$HOME/.local/bin/rustscrapling" auto --tier browser http://127.0.0.1:8761/ --format json)"
+          # No --chrome-path: the installed Chrome has to be found by itself.
+          out="$(timeout 120 "$HOME/.local/bin/rustscrapling" auto --tier browser http://127.0.0.1:8761/ --format json)"
           echo "$out"
           echo "$out" | grep -q 'rendered-by-js'
           # A tampered archive installs nothing.
@@ -432,11 +433,11 @@ jobs:
             $env:RUSTSCRAPLING_RELEASE_BASE_URL = "http://127.0.0.1:8760"
             Get-Content -Raw scripts\install.ps1 | Invoke-Expression
             $exe = Join-Path $env:LOCALAPPDATA "rustscrapling\bin\rustscrapling.exe"
-            # No --obscura-path: the installed Obscura has to be found by itself.
+            # No --chrome-path: the installed Chrome has to be found by itself.
             $out = (& $exe auto --tier browser http://127.0.0.1:8761/ --format json) -join "`n"
             if ($LASTEXITCODE -ne 0) { throw "fetch failed with $LASTEXITCODE" }
             Write-Host $out
-            if ($out -notmatch "rendered-by-js") { throw "the page was not rendered by Obscura" }
+            if ($out -notmatch "rendered-by-js") { throw "the page was not rendered by the browser" }
             # A tampered archive installs nothing.
             Get-ChildItem "$releases\latest\download\*.zip", "$releases\download\$env:TAG\*.zip" | ForEach-Object { Add-Content -Path $_.FullName -Value "x" }
             $env:RUSTSCRAPLING_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "tampered"

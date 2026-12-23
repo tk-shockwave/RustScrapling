@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
-use super::obscura::extract_tar_gz_file;
+use super::tar_gz::extract_tar_gz_file;
 use super::{
     extract_file, fail, fetch, fetch_to_file, io_failure, verify_digest_and_size, Failure,
     MAX_ARCHIVE_BYTES,

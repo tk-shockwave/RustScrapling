@@ -316,7 +316,7 @@ async fn blocked_http_uses_playbook_alternate_before_browser_escalation() {
         "/r/rust.json" => (
             200,
             "application/json",
-            r#"{"kind":"Listing","data":{"children":[{"data":{"title":"Cold Fast Path","subreddit":"rust","author":"ferris","score":99,"selftext":"Resolved via HTTP playbook alternate without ever launching Obscura or Chrome."}}]}}"#.into(),
+            r#"{"kind":"Listing","data":{"children":[{"data":{"title":"Cold Fast Path","subreddit":"rust","author":"ferris","score":99,"selftext":"Resolved via HTTP playbook alternate without ever launching a browser."}}]}}"#.into(),
         ),
         _ => (404, "text/plain", "not found".into()),
     })

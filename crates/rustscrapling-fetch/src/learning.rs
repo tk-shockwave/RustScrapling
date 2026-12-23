@@ -24,13 +24,13 @@ pub const DEFAULT_MAX_TELEMETRY_ROWS: usize = 50_000;
 ///
 /// Only engines that actually exist in RustScrapling are represented:
 /// - `Http`: direct pooled HTTP client
-/// - `Obscura`: default headless browser engine
+/// - `Browser`: the default browser engine
 /// - `Chrome`: Cloudflare-only browser engine (D-041)
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BanditArm {
     Http,
-    Obscura,
+    Browser,
     Chrome,
 }
 
@@ -38,7 +38,7 @@ impl BanditArm {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Http => "http",
-            Self::Obscura => "obscura",
+            Self::Browser => "browser",
             Self::Chrome => "chrome",
         }
     }
@@ -46,7 +46,8 @@ impl BanditArm {
     pub fn from_label(s: &str) -> Option<Self> {
         match s {
             "http" => Some(Self::Http),
-            "obscura" => Some(Self::Obscura),
+            // Telemetry rows written before D-073 name the former engine.
+            "browser" | "obscura" => Some(Self::Browser),
             "chrome" => Some(Self::Chrome),
             _ => None,
         }
@@ -58,7 +59,7 @@ impl BanditArm {
     #[inline]
     pub fn allowed_for_host(self, is_cloudflare_host: bool) -> bool {
         match self {
-            Self::Http | Self::Obscura => true,
+            Self::Http | Self::Browser => true,
             Self::Chrome => is_cloudflare_host,
         }
     }
@@ -69,9 +70,9 @@ impl BanditArm {
     #[inline]
     pub fn eligible_arms(is_cloudflare_host: bool) -> &'static [BanditArm] {
         if is_cloudflare_host {
-            &[BanditArm::Http, BanditArm::Obscura, BanditArm::Chrome]
+            &[BanditArm::Http, BanditArm::Browser, BanditArm::Chrome]
         } else {
-            &[BanditArm::Http, BanditArm::Obscura]
+            &[BanditArm::Http, BanditArm::Browser]
         }
     }
 
@@ -88,7 +89,7 @@ impl BanditArm {
                 if is_cloudflare {
                     Self::Chrome
                 } else {
-                    Self::Obscura
+                    Self::Browser
                 }
             }
             FetchTier::Browser => {
@@ -98,7 +99,7 @@ impl BanditArm {
                 if is_cloudflare || fallback_is_chrome {
                     Self::Chrome
                 } else {
-                    Self::Obscura
+                    Self::Browser
                 }
             }
         }
@@ -1250,7 +1251,7 @@ impl LearningStore {
                 a.mean_reward
                     .partial_cmp(&b.mean_reward)
                     .unwrap_or(std::cmp::Ordering::Equal)
-                    // Prefer lighter engine on tie (Http < Obscura < Chrome).
+                    // Prefer lighter engine on tie (Http < Browser < Chrome).
                     .then_with(|| b.arm.cmp(&a.arm))
             }))
     }
@@ -1260,7 +1261,7 @@ impl LearningStore {
     /// for Cloudflare hosts) (#68).
     ///
     /// Untried eligible arms are explored in lightness order (`Http` ->
-    /// `Obscura` -> `Chrome`) before switching to
+    /// `Browser` -> `Chrome`) before switching to
     /// `mean_reward + exploration_c * sqrt(ln(total_attempts) / arm_attempts)`.
     pub fn select_ucb1_arm(
         &self,
@@ -1624,7 +1625,7 @@ impl Fetcher {
 
     /// Eligible bandit arms for `url`, enforcing D-041.
     ///
-    /// Returns only real engines (`Http`, `Obscura`, and `Chrome` exclusively
+    /// Returns only real engines (`Http`, `Browser`, and `Chrome` exclusively
     /// for Cloudflare hosts). Falls back cleanly if the learning store cannot
     /// be queried.
     pub fn eligible_arms_for_url(&self, url: &str, is_cloudflare_hint: bool) -> Vec<BanditArm> {
@@ -1683,7 +1684,7 @@ mod ucb1_tests {
         assert!(r0.exploring);
         assert!(!r0.scores.iter().any(|s| s.arm == BanditArm::Chrome));
 
-        // Record Http successes and Obscura slow success.
+        // Record Http successes.
         for i in 0..5 {
             store
                 .record_contextual_outcome(
@@ -1702,11 +1703,11 @@ mod ucb1_tests {
                 )
                 .unwrap();
         }
-        // Obscura still untried -> explore Obscura next.
+        // Browser still untried -> explore it next.
         let r1 = store
             .select_ucb1_arm("example.com", Some("none"), false, 0.5, &cfg)
             .unwrap();
-        assert_eq!(r1.chosen_arm, BanditArm::Obscura);
+        assert_eq!(r1.chosen_arm, BanditArm::Browser);
         assert!(r1.exploring);
 
         for i in 0..5 {
@@ -1715,7 +1716,7 @@ mod ucb1_tests {
                     &RequestOutcome {
                         domain: "example.com".into(),
                         tier: FetchTier::Browser,
-                        arm: BanditArm::Obscura,
+                        arm: BanditArm::Browser,
                         elapsed_ms: 4200,
                         content_chars: 4000,
                         block_kind: BlockKind::None,

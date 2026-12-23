@@ -57,8 +57,8 @@ pub mod warmup;
 
 pub(crate) use ladder::{blocked_page, NO_BROWSER_HINT};
 pub use ladder::{
-    cloudflare_challenge, fallback_note, ladder_page_improves, ladder_page_reason, BrowserLadder,
-    FallbackNote, FallbackReason, FALLBACK_PROTOCOL_KEY,
+    cloudflare_challenge, fallback_note, ladder_page_improves, BrowserLadder, FallbackNote,
+    FallbackReason, FALLBACK_PROTOCOL_KEY,
 };
 pub use types::{
     auto_http_tier_budget, effective_auto_http_tier_budget, AttemptMetadata, BrowserBackend,

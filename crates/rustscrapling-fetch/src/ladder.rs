@@ -58,7 +58,7 @@ pub const FALLBACK_PROTOCOL_KEY: &str = "fallback=";
 
 /// Shown when a browser tier is asked for and no browser was found.
 pub(crate) const NO_BROWSER_HINT: &str =
-    "use `rscr auto <URL> --tier http --md` for HTTP fetching without a browser, or run `rustscrapling install obscura` / pass --obscura-path, --chrome-path or --cdp-url";
+    "use `rscr auto <URL> --tier http --md` for HTTP fetching without a browser, or run `rustscrapling install` / pass --chrome-path or --cdp-url";
 
 impl FallbackNote {
     /// Read the note back out of a response's `protocol` value.
@@ -125,19 +125,6 @@ pub fn fallback_note(response: &FetchResponse) -> Option<FallbackNote> {
     FallbackNote::from_protocol(protocol)
 }
 
-/// Whether a captured page is worth a second engine, and why.
-///
-/// This is the rule [`BrowserLadder`] applies, exposed for callers that own the
-/// browser session themselves (the MCP executor navigates one long-lived page
-/// and cannot hand the ladder a [`BrowserBackend`]). Any recognized WAF
-/// challenge/block escalates as [`FallbackReason::Blocked`] (D-041, D-061);
-/// a bare 403 without WAF markers stays on the primary.
-pub fn ladder_page_reason(status: u16, body: &[u8]) -> Option<FallbackReason> {
-    classify_waf(status, &[], body)
-        .filter(|vendor| vendor.browser_bypassable())
-        .map(|_| FallbackReason::Blocked)
-}
-
 /// Whether a response is a Cloudflare challenge: the interstitial's own
 /// markers, or Cloudflare's `cf-mitigated: challenge` header (D-041).
 pub fn cloudflare_challenge(headers: &[(String, String)], body: &[u8]) -> bool {
@@ -171,25 +158,23 @@ pub fn ladder_page_improves(fallback: (u16, &[u8]), primary: (u16, &[u8])) -> bo
             > visible_text_len(primary.1).unwrap_or_default()
 }
 
-/// Two browsers in priority order, used as a single [`BrowserBackend`].
+/// A lightweight browser (Lightpanda) with Chrome behind it, used as a single
+/// [`BrowserBackend`].
 ///
-/// The primary is asked first. The secondary is the Chrome WAF engine (D-041,
-/// D-061): it is asked once when the primary answers with a recognized WAF
-/// challenge/block or cannot start, and its result is kept when it is at least
-/// as usable. A host seen behind a WAF vendor is remembered, and its later
-/// pages go to the secondary directly with that vendor's strategy. The switch
-/// is recorded on the response `protocol` ([`FALLBACK_PROTOCOL_KEY`]) so a
-/// caller can tell that the configured default browser did not produce the
-/// page. When the secondary is absent from the deployment, nothing changes: the
-/// primary's typed error is returned as it was.
+/// The primary is asked first. The secondary is asked once when the primary
+/// answers with a recognized WAF challenge/block (D-041, D-061), leaves a gap
+/// (a thin render, a plain refusal, a failed or slow navigation) or cannot
+/// start, and its result is kept when it is at least as usable. The primary
+/// gets at most half of the budget so the secondary still has time to answer.
+/// A host seen behind a WAF vendor is remembered, and its later pages go to the
+/// secondary directly with that vendor's strategy. The switch is recorded on
+/// the response `protocol` ([`FALLBACK_PROTOCOL_KEY`]) so a caller can tell
+/// that the primary did not produce the page.
 pub struct BrowserLadder {
     primary: Arc<dyn BrowserBackend>,
     secondary: Arc<dyn BrowserBackend>,
     primary_name: String,
     secondary_name: String,
-    /// The primary is a lightweight engine whose gaps (a thin render, a plain
-    /// refusal, a failed or slow navigation) the secondary fills.
-    light_primary: bool,
     /// Hosts whose pages go to the secondary directly.
     secondary_hosts: Remembered<SecondaryHost>,
     /// Addresses of thin pages the secondary read no better (the fragment counts:
@@ -257,47 +242,21 @@ const NO_BETTER_URL_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_REMEMBERED: usize = 4096;
 
 impl BrowserLadder {
-    /// Wrap a primary and a fallback backend under the labels used in the note.
-    pub fn with_fallback(
-        primary: Arc<dyn BrowserBackend>,
-        primary_name: &str,
-        secondary: Arc<dyn BrowserBackend>,
-        secondary_name: &str,
-    ) -> Arc<Self> {
-        Arc::new(Self::new(primary, primary_name, secondary, secondary_name))
-    }
-
-    /// [`Self::with_fallback`] for a lightweight primary that does not render
-    /// every page (Lightpanda). The secondary is also asked when the primary's
-    /// page is thin, refused, failed or late, and the primary gets at most half
-    /// of the budget so the secondary still has time to answer.
-    pub fn with_light_primary(
+    /// Wrap the two backends under the labels used in the note.
+    pub fn new(
         primary: Arc<dyn BrowserBackend>,
         primary_name: &str,
         secondary: Arc<dyn BrowserBackend>,
         secondary_name: &str,
     ) -> Arc<Self> {
         Arc::new(Self {
-            light_primary: true,
-            ..Self::new(primary, primary_name, secondary, secondary_name)
-        })
-    }
-
-    fn new(
-        primary: Arc<dyn BrowserBackend>,
-        primary_name: &str,
-        secondary: Arc<dyn BrowserBackend>,
-        secondary_name: &str,
-    ) -> Self {
-        Self {
             primary,
             secondary,
             primary_name: primary_name.to_owned(),
             secondary_name: secondary_name.to_owned(),
-            light_primary: false,
             secondary_hosts: Remembered::new(),
             no_better_urls: Remembered::new(),
-        }
+        })
     }
 
     fn remember(&self, url: &str, reason: FallbackReason, waf: Option<WafVendor>) {
@@ -366,7 +325,7 @@ impl BrowserLadder {
                     Err(primary_err) if headed => {
                         // Preserve the secondary (Chrome) startup failure when
                         // a headed fallback fails on a headless-only primary
-                        // such as Obscura ("Obscura has no headed mode", #261).
+                        // such as Lightpanda ("Lightpanda has no headed mode", #261).
                         secondary_err.message = format!(
                             "{} [{}: {}]",
                             secondary_err.message, self.primary_name, primary_err.message
@@ -400,30 +359,22 @@ impl BrowserLadder {
         let primary = match deadline {
             Some(d) => {
                 let rem = d.saturating_duration_since(tokio::time::Instant::now());
-                let budget = if self.light_primary { rem / 2 } else { rem };
-                self.primary.fetch_with_timeout(url, headed, budget).await
+                self.primary.fetch_with_timeout(url, headed, rem / 2).await
             }
             None => self.primary.fetch(url, headed).await,
         };
         let (reason, detected_waf) = match &primary {
             Ok(response) => {
-                let gap = || self.light_primary.then(|| render_gap(response)).flatten();
-                match ladder_defect(response).or_else(|| gap().map(|reason| (reason, None))) {
+                let gap = || render_gap(response).map(|reason| (reason, None));
+                match ladder_defect(response).or_else(gap) {
                     Some(defect) => defect,
                     None => return primary,
                 }
             }
-            Err(error) => {
-                let gap = || {
-                    self.light_primary
-                        .then(|| render_gap_error(error))
-                        .flatten()
-                };
-                match ladder_error_reason(error).or_else(gap) {
-                    Some(reason) => (reason, error.waf_vendor),
-                    None => return primary,
-                }
-            }
+            Err(error) => match ladder_error_reason(error).or_else(|| render_gap_error(error)) {
+                Some(reason) => (reason, error.waf_vendor),
+                None => return primary,
+            },
         };
         if let Some(vendor) = detected_waf {
             if reason == FallbackReason::Blocked {
@@ -433,11 +384,7 @@ impl BrowserLadder {
         // The same thin answer as when the secondary read no better: asking it
         // again would only cost its time.
         let thin_defect = match &primary {
-            Ok(page)
-                if self.light_primary
-                    && reason == FallbackReason::ThinContent
-                    && detected_waf.is_none() =>
-            {
+            Ok(page) if reason == FallbackReason::ThinContent && detected_waf.is_none() => {
                 Some(defect_kind(page))
             }
             _ => None,
@@ -460,8 +407,7 @@ impl BrowserLadder {
         };
         // Only a page the secondary did render proves that the primary is the
         // one missing something; a page that is short everywhere proves nothing.
-        if self.light_primary
-            && improved
+        if improved
             && detected_waf.is_none()
             && reason != FallbackReason::Unavailable
             && matches!(&secondary, Ok(page) if render_gap(page).is_none()
@@ -642,8 +588,7 @@ pub(crate) fn blocked_page(status: u16, body: &[u8]) -> bool {
 
 /// A primary failure worth the second engine: an engine that cannot start, a
 /// browser-bypassable WAF block (#149), or a post-render validation failure
-/// (`Empty` / `RenderFailed`, Issue #145). A timeout, non-bypassable WAF block,
-/// or generic navigation error stays the primary's answer (D-041, D-044).
+/// (`Empty` / `RenderFailed`, Issue #145). The rest is [`render_gap_error`]'s.
 fn ladder_error_reason(error: &FetchError) -> Option<FallbackReason> {
     match error.kind {
         FetchErrorKind::BrowserUnavailable => Some(FallbackReason::Unavailable),

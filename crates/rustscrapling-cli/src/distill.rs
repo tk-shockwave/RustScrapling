@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Subcommand, ValueEnum};
-use rustscrapling_browser::installed::{installed_chrome, obscura_executable};
+use rustscrapling_browser::installed::installed_chrome;
 use rustscrapling_browser::{BrowserClient, BrowserGetOptions, LaunchOptions, NetworkRecord};
 use rustscrapling_dom::html5_backend::{parse_html, Html5Options};
 use rustscrapling_fetch::{
@@ -77,7 +77,7 @@ pub struct DistillArgs {
     #[arg(long)]
     pub direct: bool,
 
-    /// Explicit Obscura or Chrome executable path for live browser capture.
+    /// Explicit Chrome executable path for live browser capture.
     #[arg(long, value_name = "PATH")]
     pub browser_path: Option<PathBuf>,
 
@@ -437,10 +437,9 @@ fn capture_live_browser(
         } else {
             let exe = browser_path
                 .cloned()
-                .or_else(obscura_executable)
                 .or_else(installed_chrome)
                 .ok_or_else(|| {
-                    "no browser executable found; install obscura/chrome or pass --browser-path / --cdp-url"
+                    "no browser executable found; run `rustscrapling install` or pass --browser-path / --cdp-url"
                         .to_owned()
                 })?;
             let launch_opts = LaunchOptions::new(exe);

@@ -19,7 +19,6 @@ use rmcp::{
 use serde_json::{Map, Value};
 
 mod backend;
-mod browser_state;
 mod extensions;
 pub mod http_transport;
 pub mod session_manager;

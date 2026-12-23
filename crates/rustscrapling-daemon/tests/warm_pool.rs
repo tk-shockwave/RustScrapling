@@ -1009,7 +1009,6 @@ async fn multi_backend_rss_weighted_admission_allows_more_lightpanda_slots() {
     let custom = BackendRssWeights {
         chrome_mib: 300,
         lightpanda_mib: 50,
-        obscura_mib: 200,
         default_mib: 250,
     };
     assert_eq!(custom.max_slots_for_budget("lightpanda", 600), 12);

@@ -1,5 +1,5 @@
 //! Mock CDP tests for Issue #85 (D-048): a synchronous `Page.navigate`
-//! (such as Obscura on heavy style-recalculating pages like Reddit) that
+//! (heavy style-recalculating pages like Reddit on some servers) that
 //! does not reply until full load must not block reading once the target
 //! document has rendered usable, non-interstitial content.
 use futures_util::{SinkExt, StreamExt};
@@ -30,7 +30,7 @@ async fn serve_stalled_navigate(
             let method = request["method"].as_str().unwrap_or_default();
             if method == "Page.navigate" {
                 // Intentionally never send a response for Page.navigate,
-                // reproducing Obscura stalling on synchronous navigation.
+                // reproducing a server that stalls on synchronous navigation.
                 if emit_commit {
                     let commit = json!({
                         "method": "Page.frameNavigated",

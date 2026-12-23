@@ -138,7 +138,7 @@ Auth & Daemon:
 AI, Setup & Diagnostics:
   mcp       Scrapling-compatible MCP server (16 tools) over stdio or streamable HTTP
   skills    Version-matched bundled SKILL.md guides (`skills get --compact`)
-  install   Install Obscura or Chrome for Testing with SHA-256 verification
+  install   Install Chrome for Testing with SHA-256 verification
   doctor    Check browsers/sandbox health, run `--bench`, or inspect personas (`doctor persona`)
   shell     Interactive scraping console
 
@@ -221,7 +221,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: SkillsAction,
     },
-    /// Install Obscura (default browser), Chrome for Testing (WAF tier), or both with SHA-256 verification.
+    /// Install Chrome for Testing with SHA-256 verification.
     Install(crate::install::InstallArgs),
     /// Check installed browsers, shared libraries, and Chrome sandbox health (or run `--bench` / `persona`).
     Doctor(crate::doctor_bench::DoctorArgs),

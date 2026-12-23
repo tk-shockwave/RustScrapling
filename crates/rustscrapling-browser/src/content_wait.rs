@@ -1,7 +1,7 @@
 //! Activity-aware post-load content wait (#38, #98, D-048, D-056, D-059).
 //!
-//! Keeps the base `CONTENT_WAIT_MS` (8 s) window so engines that report network
-//! idle early (Obscura, D-048) never cut off an app's data fetch, and extends
+//! Keeps the base `CONTENT_WAIT_MS` (8 s) window so engines that may report network
+//! idle early (D-048) never cut off an app's data fetch, and extends
 //! past 8 s (up to `MAX_ACTIVE_CONTENT_WAIT_MS`, bounded by the caller's
 //! overall navigation deadline) **only** while genuine in-flight data/script/
 //! stylesheet requests, main-frame navigation, or recent DOM/text mutations are
@@ -36,7 +36,7 @@ pub const CHROME_RICH_FAST_EXIT_TEXT: u64 = 400;
 /// microtask/fetch right after `load` are still caught.
 pub const CHROME_SPA_HYDRATION_GRACE: Duration = Duration::from_millis(600);
 /// Tighter post-load poll cadence for direct Chrome sessions so stabilized
-/// pages exit within ~80 ms instead of waiting a full 300 ms Obscura tick.
+/// pages exit within ~80 ms instead of waiting a full 300 ms tick.
 pub const CHROME_CONTENT_POLL: Duration = Duration::from_millis(80);
 
 /// Pure verdict from [`evaluate_content_readiness`] describing whether
@@ -55,7 +55,7 @@ pub enum FastExitVerdict {
     WaitHydration,
     /// Data/script/stylesheet requests are still in flight: keep waiting.
     WaitInFlight,
-    /// Backend requires the full D-048 base floor (Obscura / Conservative).
+    /// Backend requires the full D-048 base floor ([`BackendCapabilities::CONSERVATIVE`](crate::BackendCapabilities::CONSERVATIVE)).
     WaitBaseFloor,
 }
 
@@ -70,7 +70,7 @@ impl FastExitVerdict {
 /// Evaluate whether post-load content wait can exit cleanly for `backend`.
 ///
 /// Direct Chrome sessions exit immediately once rich content stabilizes (never
-/// paying Obscura's 8 s D-048 floor), while still waiting for late-hydrated
+/// paying the 8 s D-048 floor), while still waiting for late-hydrated
 /// SPAs whose DOM is empty/mutating or whose data/script fetches are in flight.
 #[inline]
 pub fn evaluate_content_readiness(
@@ -101,7 +101,7 @@ pub fn evaluate_content_readiness(
 
     let caps = backend.capabilities();
     if let Some(quiet_exit) = caps.quiet_exit(snap.text) {
-        // Direct Chrome fast-exit path: never pay Obscura's 8 s D-048 floor,
+        // Direct Chrome fast-exit path: never pay the 8 s D-048 floor,
         // but protect late-hydrated SPAs (empty shell, mutating DOM, or
         // in-flight requests).
         if in_flight {
@@ -119,7 +119,7 @@ pub fn evaluate_content_readiness(
         return FastExitVerdict::WaitHydration;
     }
 
-    // Obscura / Conservative: preserve the full D-048 base floor.
+    // Conservative profile: preserve the full D-048 base floor.
     if elapsed < Duration::from_millis(caps.content_wait_base_ms) {
         return FastExitVerdict::WaitBaseFloor;
     }
@@ -181,7 +181,7 @@ pub(crate) async fn page_activity_snapshot(page: &BrowserPage) -> PageActivity {
     let Ok(value) = eval_result else {
         return PageActivity::default();
     };
-    // Obscura answers numbers as floats (`1505.0`), Chrome as integers.
+    // Some CDP servers answer numbers as floats (`1505.0`), Chrome as integers.
     if let Some(len) = value.as_f64() {
         return PageActivity {
             text: Some(len.max(0.0) as u64),
@@ -210,7 +210,7 @@ pub(crate) fn extension_reason(
     in_flight: bool,
     quiet: Duration,
 ) -> Option<&'static str> {
-    crate::BrowserBackend::Obscura
+    crate::BrowserBackend::External
         .capabilities()
         .content_wait_extension_reason(elapsed, in_flight, quiet)
 }
@@ -221,7 +221,7 @@ mod tests {
     use crate::CONTENT_WAIT_MS;
 
     #[test]
-    fn base_window_always_waits_for_obscura_d048() {
+    fn base_window_always_waits_for_an_unknown_server_d048() {
         assert!(crate::should_extend_wait(
             Duration::from_secs(7),
             false,
@@ -405,10 +405,10 @@ mod tests {
             FastExitVerdict::WaitInFlight
         );
 
-        // Obscura still honors the full 8s D-048 base floor on thin pages.
+        // An unknown server still gets the full 8s D-048 base floor on thin pages.
         assert_eq!(
             evaluate_content_readiness(
-                BrowserBackend::Obscura,
+                BrowserBackend::External,
                 Duration::from_secs(2),
                 thin_spa,
                 Some(15),

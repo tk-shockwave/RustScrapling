@@ -603,7 +603,6 @@ pub struct BenchEnvInfo {
     pub rscr_version: String,
     pub battery_version: u32,
     pub chrome_installed: bool,
-    pub obscura_installed: bool,
     pub chrome_sandbox_usable: bool,
     pub chrome_no_sandbox_env: bool,
     pub cold_warm: bool,
@@ -1222,7 +1221,6 @@ impl BenchReport {
                 "arch": self.env.arch,
                 "rscr_version": self.env.rscr_version,
                 "chrome_installed": self.env.chrome_installed,
-                "obscura_installed": self.env.obscura_installed,
                 "chrome_sandbox_usable": self.env.chrome_sandbox_usable,
                 "chrome_no_sandbox_env": self.env.chrome_no_sandbox_env,
                 "cold_warm": self.env.cold_warm,
@@ -1286,8 +1284,8 @@ impl BenchReport {
         let _ = writeln!(md, "| Battery Version | `v{}` |", self.env.battery_version);
         let _ = writeln!(
             md,
-            "| Browser Tiers | chrome={}, obscura={}, sandbox={} |",
-            self.env.chrome_installed, self.env.obscura_installed, self.env.chrome_sandbox_usable
+            "| Browser Tiers | chrome={}, sandbox={} |",
+            self.env.chrome_installed, self.env.chrome_sandbox_usable
         );
         let _ = writeln!(md, "| Cold / Warm | `{}` |", self.env.cold_warm);
         let _ = writeln!(md, "| Timeout | `{}s` |", self.env.timeout_secs);
@@ -1488,17 +1486,15 @@ async fn run_single_case(
 }
 
 fn collect_env_info(args: &DoctorArgs) -> BenchEnvInfo {
-    let (chrome, obscura, sandbox, no_sandbox_env) = std::thread::scope(|s| {
+    let (chrome, sandbox, no_sandbox_env) = std::thread::scope(|s| {
         let chrome_h = s.spawn(crate::browser_adapter::chrome_executable);
-        let obscura_h = s.spawn(rustscrapling_browser::installed::obscura_executable);
         let sandbox_h = s.spawn(rustscrapling_browser::check_sandbox_availability);
         let no_sandbox_env = rustscrapling_browser::chrome_no_sandbox_from_env();
         let chrome = chrome_h.join().ok().flatten();
-        let obscura = obscura_h.join().ok().flatten();
         let sandbox = sandbox_h
             .join()
             .unwrap_or_else(|_| rustscrapling_browser::check_sandbox_availability());
-        (chrome, obscura, sandbox, no_sandbox_env)
+        (chrome, sandbox, no_sandbox_env)
     });
     BenchEnvInfo {
         os: std::env::consts::OS.to_string(),
@@ -1506,7 +1502,6 @@ fn collect_env_info(args: &DoctorArgs) -> BenchEnvInfo {
         rscr_version: env!("CARGO_PKG_VERSION").to_string(),
         battery_version: BATTERY_VERSION,
         chrome_installed: chrome.is_some(),
-        obscura_installed: obscura.is_some(),
         chrome_sandbox_usable: sandbox.usable,
         chrome_no_sandbox_env: no_sandbox_env,
         cold_warm: args.cold_warm,
@@ -1793,7 +1788,6 @@ mod tests {
             rscr_version: "0.2.0".into(),
             battery_version: BATTERY_VERSION,
             chrome_installed: false,
-            obscura_installed: true,
             chrome_sandbox_usable: true,
             chrome_no_sandbox_env: false,
             cold_warm: true,
@@ -2051,7 +2045,6 @@ mod tests {
             rscr_version: env!("CARGO_PKG_VERSION").into(),
             battery_version: BATTERY_VERSION,
             chrome_installed: false,
-            obscura_installed: true,
             chrome_sandbox_usable: true,
             chrome_no_sandbox_env: false,
             cold_warm: true,

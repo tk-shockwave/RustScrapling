@@ -20,8 +20,6 @@ use crate::BrowserError;
 
 /// The CDP command Playwright's `context.addInitScript` sends: its `source` is
 /// run in every new document of the page, before the document's own scripts.
-/// Obscura v0.2.7 implements it too
-/// (`crates/obscura-cdp/src/domains/page.rs`, `addScriptToEvaluateOnNewDocument`).
 pub const INIT_SCRIPT_CDP_METHOD: &str = "Page.addScriptToEvaluateOnNewDocument";
 
 /// A JavaScript file that passed upstream's validation (`_is_invalid_file_path`)

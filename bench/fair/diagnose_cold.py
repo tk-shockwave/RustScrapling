@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue #110: cold 取得の段別タイムライン（HTTP / Obscura / Chrome / Cloudflare 解決）を解析する.
+"""Issue #110: cold 取得の段別タイムライン（HTTP / Chrome / Cloudflare 解決）を解析する.
 
 `RUSTSCRAPLING_TRACE_CDP_METHODS=1` を有効にして `rustscrapling auto <url> --direct`
 を実行し、JSON の `tier_attempts` と stderr の `CDP t=<ms>ms ...` トレースから、
@@ -115,7 +115,6 @@ def run_once(
     url: str,
     timeout: float,
     chrome_path: str | None,
-    obscura_path: str | None,
     expected_text: str | None = None,
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="rs-cold-diag-") as tmp:
@@ -128,8 +127,6 @@ def run_once(
         }
         if chrome_path:
             env["RUSTSCRAPLING_CHROME_PATH"] = chrome_path
-        if obscura_path:
-            env["RUSTSCRAPLING_OBSCURA_PATH"] = obscura_path
         cmd = [binary, "auto", url, "--direct", "--timeout", str(int(timeout))]
         t0 = time.perf_counter()
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout + 8)
@@ -221,7 +218,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--bin", dest="rs_bin", default=os.environ.get("RUSTSCRAPLING_BIN", ""))
     ap.add_argument("--chrome-path", default=os.environ.get("RUSTSCRAPLING_CHROME_PATH", ""))
-    ap.add_argument("--obscura-path", default=os.environ.get("RUSTSCRAPLING_OBSCURA_PATH", ""))
     ap.add_argument("--json-out", type=Path)
     ap.add_argument("--md-out", type=Path)
     args = ap.parse_args(argv)
@@ -233,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
             args.url,
             args.timeout,
             args.chrome_path or None,
-            args.obscura_path or None,
             expected_text=args.expected_text or None,
         )
         for _ in range(args.iterations)

@@ -36,7 +36,7 @@ futures-util = "0.3"
 wreq = { version = "=0.16.3", default-features = false, features = ["tokio-rt", "stream", "system-proxy"] }
 sha2.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
-# Obscura ships `.tar.gz` for Linux and macOS.
+# Release archives for Linux and macOS are `.tar.gz`.
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 

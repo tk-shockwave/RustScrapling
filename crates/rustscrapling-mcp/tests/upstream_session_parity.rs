@@ -1,5 +1,5 @@
 //! Upstream `SessionManager` semantics through the MCP executor, plus the
-//! Obscura timezone regression at the session boundary.
+//! session settings a browser may ignore.
 //!
 //! Upstream `SessionManager` (scrapling/spiders/session.py) registers named
 //! sessions, lists their IDs, looks them up, fetches through the named one and
@@ -7,7 +7,7 @@
 //! (`RuntimeBackend`), which manages both HTTP and browser sessions, so the
 //! naming and error behaviour is what these tests pin down.
 
-use rustscrapling_browser::{BrowserClient, ObscuraOptions};
+use rustscrapling_browser::{BrowserClient, LaunchOptions};
 use rustscrapling_mcp::RustScraplingMcp;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -24,11 +24,11 @@ async fn call(server: &RustScraplingMcp, tool: &str, args: Value) -> rmcp::model
         .unwrap()
 }
 
-fn obscura_binary() -> Option<PathBuf> {
-    let path = PathBuf::from(std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH")?);
+fn chrome_binary() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os("RUSTSCRAPLING_CHROME_PATH")?);
     assert!(
         path.is_file(),
-        "RUSTSCRAPLING_OBSCURA_PATH={} is not a file",
+        "RUSTSCRAPLING_CHROME_PATH={} is not a file",
         path.display()
     );
     Some(path)
@@ -161,25 +161,19 @@ async fn session_fetch_rejects_a_session_of_the_wrong_engine() {
     call(&handler, "close_session", json!({ "session_id": "static" })).await;
 }
 
-/// Obscura v0.2.7 accepts `Emulation.setTimezoneOverride` and ignores it.
-/// `browser_open` must fail with a typed protocol error and leave no session
-/// behind rather than reporting a session whose `timezone_id` is a lie.
+/// A browser may accept `Emulation.setTimezoneOverride` and ignore it, as the
+/// mock does. `browser_open` must fail with a typed protocol error and leave no
+/// session behind rather than reporting a session whose `timezone_id` is a lie.
 #[tokio::test(flavor = "multi_thread")]
-async fn browser_open_rejects_the_timezone_obscura_ignores() {
-    let Some(path) = obscura_binary() else {
-        eprintln!("Obscura unavailable; set RUSTSCRAPLING_OBSCURA_PATH to run this test");
-        return;
-    };
-    let browser = BrowserClient::launch_obscura(ObscuraOptions::new(path))
-        .await
-        .expect("launch Obscura");
+async fn browser_open_rejects_a_timezone_the_browser_ignores() {
+    let (endpoint, _) = counting_mock_cdp().await;
     let handler = RustScraplingMcp::default();
     let result = call(
         &handler,
         "browser_open",
         json!({
             "session_id": "tz",
-            "cdp_url": browser.cdp_endpoint(),
+            "cdp_url": endpoint,
             "timezone_id": "Pacific/Kiritimati"
         }),
     )
@@ -192,7 +186,6 @@ async fn browser_open_rejects_the_timezone_obscura_ignores() {
     );
     let listed = call(&handler, "list_sessions", json!({})).await;
     assert_eq!(listed.structured_content.unwrap()["result"], json!([]));
-    browser.shutdown().await.expect("shutdown");
 }
 
 /// A credential marker: it must never come back in a message.
@@ -200,9 +193,8 @@ const PROXY_MARKER: &str = "session-parity-marker-6d21";
 
 /// `construct_proxy_dict` answers proxy credentials over CDP `Fetch.authRequired`
 /// (D-035), so the dictionary form is no longer refused on Chrome. The typed
-/// refusals that remain are engine-shaped: an attached browser (`cdp_url`) gets
-/// its egress from whoever launched it, and the Obscura engine has no auth hook
-/// (the Chrome answer is covered by `proxy_validation.rs`,
+/// refusal that remains is engine-shaped: an attached browser (`cdp_url`) gets
+/// its egress from whoever launched it (the Chrome answer is covered by `proxy_validation.rs`,
 /// `proxy_auth_mock.rs` and `proxy_auth_chrome_e2e.rs`).
 ///
 /// The name predates D-035 and is kept because
@@ -376,17 +368,17 @@ async fn an_invalid_proxy_is_refused_before_the_browser_starts() {
     }
 }
 
-/// The same path with a setting Obscura implements: no false error.
+/// The same path with a setting Chrome honours: no false error.
 #[tokio::test(flavor = "multi_thread")]
-async fn browser_open_accepts_the_settings_obscura_supports() {
-    let Some(path) = obscura_binary() else {
-        eprintln!("Obscura unavailable; set RUSTSCRAPLING_OBSCURA_PATH to run this test");
+async fn browser_open_applies_the_settings_chrome_supports() {
+    let Some(path) = chrome_binary() else {
+        eprintln!("Chrome unavailable; set RUSTSCRAPLING_CHROME_PATH to run this test");
         return;
     };
     let port = serve().await;
-    let browser = BrowserClient::launch_obscura(ObscuraOptions::new(path))
+    let browser = BrowserClient::launch(LaunchOptions::new(path))
         .await
-        .expect("launch Obscura");
+        .expect("launch Chrome");
     let handler = RustScraplingMcp::default();
     let opened = call(
         &handler,

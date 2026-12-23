@@ -1004,3 +1004,27 @@ Plan.md の「判断済みの事項」は変えていない。ここには段階
   - MCP の実行器と daemon に関わる処理は CLI に残す。下の 2 つのクレートは、daemon と MCP に依存しない。
 - 互換影響: コマンドの名前、オプション、出力、終了コードは変えない。どのクレートも crates.io には公開していない。
 - 戻し方: それぞれの PR を revert する。
+
+## D-073 Obscura を削除し、ブラウザは Chrome（daemon では Lightpanda を前に置ける）にする（2026-12-23、`refactor/remove-obscura`）
+
+- 経緯: 2026-12-15 に Obscura を非推奨とし、既定で使わないことにした（#454、#464、#468）。2026-12-19 に所有者は、悪化がないことを確かめてから外すと決めた（D-064）。ところが、自動導入、導入スクリプト、README、設計の原則は「Obscura が既定」のまま残っていた。
+- 確認した結果（issue #549。20 サイト×5 周、Obscura 0.2.8、Chrome 156、Lightpanda 1.0.10、Linux x86_64）:
+
+| 構成 | 取得（4 本並列 / 逐次） | 所要の合計（並列 / 逐次） | 最大メモリ（並列 / 逐次） |
+|---|---:|---:|---:|
+| Obscura だけ | 49 / 45（各 100 中） | 450 / 465 秒 | 2,452 / 2,250 MiB |
+| Obscura、控えに Chrome | 64 / 65 | 372 / 356 秒 | 1,896 / 988 MiB |
+| Chrome だけ | 70 / 70 | 269 / 231 秒 | 3,073 / 1,378 MiB |
+| Lightpanda、控えに Chrome | 70 / 70 | 224 / 228 秒 | 2,558 / 1,208 MiB |
+
+  Obscura のほうが多く取れたサイトはなかった。悪くなるのは最大メモリで、Chrome だけの構成は計測の上限（3 GiB）に達した。軽さが要る環境では Lightpanda を前に置く。
+- 決定:
+  1. Obscura の起動、導入、検出、指定の仕組みをすべて消す。`--obscura-path`、`install obscura`、`RUSTSCRAPLING_OBSCURA_PATH`、`RUSTSCRAPLING_OBSCURA_MIRROR` はなくなる。猶予の期間は置かない。
+  2. ブラウザが要るページで Chrome が見つからないときは、Chrome for Testing（約 200 MB）を一度だけ自動で入れる。#379 の「本体だけを置いた環境でも `auto` がブラウザ段まで動く」を保つためで、これまでは Obscura（約 76 MB）を入れていた。`RUSTSCRAPLING_NO_AUTO_INSTALL=1`、`--no-input`、`CI=true` で止まる。`install.sh` と `install.ps1` の既定も Chrome にする。
+  3. Chrome for Testing 156 の `linux-arm64` を固定版の一覧に加える。arm64 の Linux にも Obscura の代わりができた。
+  4. 控えへ渡す規則は D-064 の `with_light_primary` の 1 種類だけにし、`BrowserLadder::new` に統合する。
+  5. `browser_save_state` と `browser_load_state` の `Runtime.evaluate` による代わりの経路（D-022）は、使うエンジンがなくなったので消す。`local_storage_via` は常に `cdp` になる。
+  6. MCP の実行器が 1 回の取得の中でエンジンを切り替える仕組みも消す。MCP は Chrome か、`cdp_url` で指定されたブラウザだけを使う。
+- 学習の記録: 保存済みの `obscura` は `browser` として読む。新しい記録には `browser` と書く。
+- 互換影響: Obscura だけを入れている環境は、更新後の最初のブラウザ取得で Chrome for Testing を入れる。Ubuntu 23.10 以降は AppArmor の設定がないと Chrome for Testing が起動しないので、README に手順を書いた。`RUSTSCRAPLING_OBSCURA_PATH` は無視される。
+- 戻し方: この PR を revert する。

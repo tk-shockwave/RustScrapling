@@ -2,7 +2,7 @@
 //! (Issue #122 M1/M2 §3.1–§3.5, D-063).
 //!
 //! Security invariants:
-//! - Launches **Chrome for Testing ONLY** (never Obscura and never the user's
+//! - Launches **Chrome for Testing ONLY** (never the user's
 //!   daily Chrome profile).
 //! - Uses the persistent dedicated profile at `<auth_root>/<session>/chrome/`
 //!   (`0700`) with `owned_profile: None` so shutdown/drop never deletes it.
@@ -184,7 +184,7 @@ impl CdpAuthBrowserProvider {
         created
     }
 
-    /// Resolve Chrome for Testing executable path (**never** Obscura; D-063).
+    /// Resolve Chrome for Testing executable path (D-063).
     fn resolve_chrome_binary(&self) -> Result<PathBuf, FetchError> {
         let path = crate::auth::resolve_cft_binary(self.chrome_path.clone()).map_err(|msg| {
             FetchError::new(

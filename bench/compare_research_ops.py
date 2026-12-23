@@ -287,7 +287,7 @@ def build_metadata(
     }
 
 
-def _rs_env(tmp: str, chrome_path: str | None, obscura_path: str | None) -> dict[str, str]:
+def _rs_env(tmp: str, chrome_path: str | None) -> dict[str, str]:
     env = {
         "HOME": os.environ.get("HOME", ""),
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -296,8 +296,6 @@ def _rs_env(tmp: str, chrome_path: str | None, obscura_path: str | None) -> dict
     }
     if chrome_path:
         env["RUSTSCRAPLING_CHROME_PATH"] = chrome_path
-    if obscura_path:
-        env["RUSTSCRAPLING_OBSCURA_PATH"] = obscura_path
     return env
 
 
@@ -306,10 +304,9 @@ def run_rustscrapling(
     binary: str,
     timeout: float,
     chrome_path: str | None,
-    obscura_path: str | None,
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="rs-ops-") as tmp:
-        env = _rs_env(tmp, chrome_path, obscura_path)
+        env = _rs_env(tmp, chrome_path)
         cmd = [binary, "auto", target.url, "--direct", "--timeout", str(int(timeout))]
         t0 = time.perf_counter()
         try:
@@ -388,12 +385,11 @@ def run_rustscrapling_ai_mode(
     binary: str,
     timeout: float,
     chrome_path: str | None,
-    obscura_path: str | None,
     max_chars: int | None = None,
 ) -> dict[str, Any]:
     """v0.1.3 AI-Native CLI モード（--md / --outline --md）のペイロード・トークン計測。"""
     with tempfile.TemporaryDirectory(prefix="rs-ops-ai-") as tmp:
-        env = _rs_env(tmp, chrome_path, obscura_path)
+        env = _rs_env(tmp, chrome_path)
         cmd = [binary, "auto", target.url, "--direct", "--timeout", str(int(timeout))]
         if tool == "rustscrapling_auto_md":
             cmd.append("--md")
@@ -858,7 +854,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--iterations", type=int, default=1, help="各 URL の反復回数")
     ap.add_argument("--bin", dest="rs_bin", default=os.environ.get("RUSTSCRAPLING_BIN", ""))
     ap.add_argument("--chrome-path", default=os.environ.get("RUSTSCRAPLING_CHROME_PATH", ""))
-    ap.add_argument("--obscura-path", default=os.environ.get("RUSTSCRAPLING_OBSCURA_PATH", ""))
     ap.add_argument("--venv", type=Path, default=find_venv())
     ap.add_argument("--jsonl-out", type=Path)
     ap.add_argument("--md-out", type=Path)
@@ -935,7 +930,6 @@ def main(argv: list[str] | None = None) -> int:
                         args.rs_bin,
                         args.timeout,
                         args.chrome_path or None,
-                        args.obscura_path or None,
                     )
                 elif tool in AI_NATIVE_TOOLS:
                     row = run_rustscrapling_ai_mode(
@@ -944,7 +938,6 @@ def main(argv: list[str] | None = None) -> int:
                         args.rs_bin,
                         args.timeout,
                         args.chrome_path or None,
-                        args.obscura_path or None,
                         max_chars=args.max_chars,
                     )
                 elif tool in ("scrapling_fetcher", "scrapling_stealthy"):

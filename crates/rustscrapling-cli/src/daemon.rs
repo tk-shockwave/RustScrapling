@@ -107,9 +107,9 @@ pub(crate) fn typed_error(err: &DaemonError) -> String {
         "invalid_request" => "Check the requested URL and HTTP method",
         "blocked" | "source_refused" => "Respect the source access restrictions",
         "unavailable" | "browser_unavailable" => {
-            "Run `rustscrapling install obscura` (or configure a browser), then restart the daemon"
+            "Run `rustscrapling install` (or configure a browser), then restart the daemon"
         }
-        "browser" => "Check the Obscura or Chrome browser the daemon uses",
+        "browser" => "Check the browser the daemon uses",
         "empty" | "needs_rendering" => "Use a browser tier or inspect the source content",
         "decode_failed" => "Inspect the declared charset",
         "source_http" | "http_status" => "Inspect the HTTP status and response body",

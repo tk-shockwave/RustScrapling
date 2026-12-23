@@ -259,14 +259,13 @@ async fn browser_ladder_routes_and_remembers_all_six_waf_vendors_on_chrome() {
     for vendor in WafVendor::ALL {
         let primary = RecordingBrowser::clearing();
         let secondary = RecordingBrowser::clearing();
-        let ladder =
-            BrowserLadder::with_fallback(primary.clone(), "obscura", secondary.clone(), "chrome");
+        let ladder = BrowserLadder::new(primary.clone(), "lightpanda", secondary.clone(), "chrome");
         let url_a = format!("https://{}.example/a", vendor.as_str().replace('_', "-"));
         let url_b = format!("https://{}.example/b", vendor.as_str().replace('_', "-"));
 
         let first = ladder.fetch_waf(&url_a, false, vendor).await.unwrap();
         assert_eq!(first.status, 200);
-        // Subsequent plain `fetch` on the same host skips primary (Obscura) and
+        // Subsequent plain `fetch` on the same host skips primary (Lightpanda) and
         // goes straight to secondary (Chrome) with the remembered vendor.
         let second = ladder.fetch(&url_b, false).await.unwrap();
         assert_eq!(second.status, 200);

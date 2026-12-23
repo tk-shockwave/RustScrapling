@@ -836,8 +836,8 @@ pub fn run(mut args: ResearchArgs) -> Result<(), String> {
             if let Some(runtime) = &lb {
                 fetcher = fetcher.with_limitbreak(Arc::clone(runtime));
             }
-            // `auto` escalates to a browser when Obscura or Chrome is already
-            // installed, without stalling multi-URL research on a 150 MiB download.
+            // `auto` escalates to a browser when one is already installed,
+            // without stalling multi-URL research on a 200 MB download.
             let lane = match args.tier {
                 ResearchTier::Auto => crate::browser_adapter::BrowserLane::open_configured(
                     crate::browser_adapter::BrowserLaneOptions {

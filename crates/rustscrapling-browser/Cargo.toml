@@ -3,7 +3,7 @@ name = "rustscrapling-browser"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Chrome DevTools Protocol browser tier (Obscura, Chrome) for RustScrapling"
+description = "Chrome DevTools Protocol browser tier (Chrome, Lightpanda) for RustScrapling"
 repository.workspace = true
 
 [dependencies]

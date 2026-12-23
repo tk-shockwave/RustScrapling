@@ -8,9 +8,6 @@ resource type and the redacted URL.
 
   python3 bench/diagnose_browser.py --rust target/release/rustscrapling \\
       --chrome /usr/bin/google-chrome --urls https://github.com/...
-
-`--obscura PATH` (or RUSTSCRAPLING_OBSCURA_PATH) adds an Obscura pass; with
-both configured, each URL is examined on Chrome and then on Obscura.
 """
 
 from __future__ import annotations
@@ -24,7 +21,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from compare_corpus import McpProcess, ObscuraServer  # noqa: E402
+from compare_corpus import McpProcess  # noqa: E402
 
 NAVIGATION_TIMING = (
     "(() => { const entry = performance.getEntriesByType('navigation')[0];"
@@ -44,12 +41,13 @@ SETTLE_PROBE = (
 )
 
 
-def diagnose(binary: str, open_args: dict, url: str, timeout: float,
+def diagnose(binary: str, chrome: str, url: str, timeout: float,
              trace: bool = False, settle_until: float = 0.0) -> dict:
-    result: dict = {"url": url, "backend": "obscura" if "cdp_url" in open_args else "chrome"}
+    result: dict = {"url": url}
     with McpProcess(binary, timeout + 30) as mcp:
         mcp.initialize()
-        opened = mcp.call("browser_open", {"session_id": "diag", **open_args}, timeout=60)
+        opened = mcp.call("browser_open", {
+            "session_id": "diag", "executable_path": chrome}, timeout=60)
         if (opened.get("result") or {}).get("isError"):
             result["open_error"] = (opened.get("result") or {}).get("content")
             return result
@@ -126,11 +124,7 @@ def main() -> int:
     parser.add_argument("--rust", required=True)
     parser.add_argument("--urls", required=True, help="comma-separated URLs")
     parser.add_argument("--chrome", default="/usr/bin/google-chrome",
-                        help="Chrome/Chromium executable; examined before Obscura when both are "
-                             "available (pass --no-chrome to skip it)")
-    parser.add_argument("--no-chrome", action="store_true", help="skip the Chrome pass")
-    parser.add_argument("--obscura", default=os.environ.get("RUSTSCRAPLING_OBSCURA_PATH"),
-                        help="Obscura executable (default: RUSTSCRAPLING_OBSCURA_PATH)")
+                        help="Chrome/Chromium executable")
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--trace", action="store_true",
                         help="also print the CDP command/event timeline (method names and "
@@ -143,25 +137,12 @@ def main() -> int:
     urls = [url.strip() for url in args.urls.split(",") if url.strip()]
     if args.trace:
         os.environ["RUSTSCRAPLING_TRACE_CDP_METHODS"] = "1"
-    # Examine every configured backend, one JSON line per (backend, URL). The
-    # `backend` field names the engine; `RUSTSCRAPLING_OBSCURA_PATH` alone used
-    # to make a "Chrome" invocation silently diagnose Obscura instead.
-    chrome = None if args.no_chrome else args.chrome
-    if chrome and not pathlib.Path(chrome).is_file():
-        chrome = None
-    if not chrome and not args.obscura:
-        print("no browser to examine: pass --chrome or --obscura", file=sys.stderr)
+    if not pathlib.Path(args.chrome).is_file():
+        print(f"no browser to examine at {args.chrome}: pass --chrome", file=sys.stderr)
         return 2
     for url in urls:
-        if chrome:
-            print(json.dumps(diagnose(args.rust, {"executable_path": chrome}, url,
-                                      args.timeout, args.trace, args.settle_until),
-                             ensure_ascii=False))
-        if args.obscura:
-            with ObscuraServer(args.obscura) as server:
-                print(json.dumps(diagnose(args.rust, {"cdp_url": server.endpoint}, url,
-                                          args.timeout, args.trace, args.settle_until),
-                                 ensure_ascii=False))
+        print(json.dumps(diagnose(args.rust, args.chrome, url, args.timeout, args.trace,
+                                  args.settle_until), ensure_ascii=False))
     return 0
 
 

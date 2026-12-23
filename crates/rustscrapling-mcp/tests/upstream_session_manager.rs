@@ -7,9 +7,7 @@
 //! `SessionManager` is the one registry the MCP backend uses, so these tests
 //! pin the registry contract directly and again through the MCP Tools API.
 //!
-//! The state tests cover both storage paths: the CDP `DOMStorage` path with a
-//! real Chrome, and (in `obscura_cdp_e2e.rs`) the `Runtime.evaluate` fallback
-//! for engines without that domain.
+//! The state tests cover the CDP `DOMStorage` path with a real Chrome.
 
 use std::sync::Arc;
 

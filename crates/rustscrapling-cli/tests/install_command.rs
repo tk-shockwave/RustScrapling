@@ -176,7 +176,6 @@ fn user_pinned_version_installs_records_and_is_used() {
         .args(["shell", "-c", "fetch http://127.0.0.1:9/"])
         .env("RUSTSCRAPLING_BROWSERS_PATH", &dir)
         .env_remove("RUSTSCRAPLING_CHROME_PATH")
-        .env_remove("RUSTSCRAPLING_OBSCURA_PATH")
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -211,97 +210,4 @@ fn tempdir(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-fn install_obscura(mirror: &str, dir: &Path, args: &[&str]) -> (i32, Value) {
-    let mut all = vec!["obscura"];
-    all.extend_from_slice(args);
-    let output = Command::new(env!("CARGO_BIN_EXE_rustscrapling"))
-        .arg("install")
-        .args(&all)
-        .arg("--dir")
-        .arg(dir)
-        .env("RUSTSCRAPLING_OBSCURA_MIRROR", mirror)
-        .output()
-        .unwrap();
-    let code = output.status.code().unwrap_or(-1);
-    let stream = if code == 0 {
-        &output.stdout
-    } else {
-        &output.stderr
-    };
-    let text = String::from_utf8_lossy(stream);
-    let last = text.lines().last().unwrap_or_default().to_owned();
-    (
-        code,
-        serde_json::from_str(&last).unwrap_or_else(|_| panic!("{text}")),
-    )
-}
-
-#[test]
-fn obscura_is_pinned_and_a_tampered_download_installs_nothing() {
-    let dir = tempdir("obscura");
-    let path = "/v0.2.8/obscura-x86_64-linux-stealth.tar.gz";
-    let (base, seen) = mirror(vec![(path.into(), b"not the pinned archive".to_vec())]);
-
-    let (code, plan) = install_obscura(&base, &dir, &["--dry-run"]);
-    assert_eq!(code, 0, "{plan}");
-    assert_eq!(plan["product"], "obscura");
-    assert_eq!(plan["checksum_source"], "pinned");
-    assert_eq!(plan["url"], format!("{base}{path}"));
-
-    for (args, kind, expected_code) in [
-        (&["--version", "stable"][..], "unsupported", 1),
-        (&["--allow-unpinned"][..], "invalid_arguments", 2),
-        (&["--platform", "win32"][..], "invalid_arguments", 2),
-    ] {
-        let (code, error) = install_obscura(&base, &dir, args);
-        assert_eq!(code, expected_code, "{args:?}: {error}");
-        assert_eq!(error["error"]["kind"], kind, "{args:?}: {error}");
-    }
-    assert!(
-        seen.lock().unwrap().is_empty(),
-        "refused before any download"
-    );
-
-    let (code, error) = install_obscura(&base, &dir, &[]);
-    assert_eq!(code, 1);
-    assert_eq!(error["error"]["kind"], "checksum", "{error}");
-    assert_eq!(leftovers(&dir), Vec::<String>::new());
-    assert_eq!(*seen.lock().unwrap(), vec![path]);
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn install_all_dry_run_plans_both_obscura_and_chrome() {
-    let dir = tempdir("all-dry-run");
-    let output = Command::new(env!("CARGO_BIN_EXE_rustscrapling"))
-        .args([
-            "install",
-            "all",
-            "--dry-run",
-            "--platform",
-            "linux64",
-            "--dir",
-        ])
-        .arg(&dir)
-        .output()
-        .expect("run install all --dry-run");
-    assert!(
-        output.status.success(),
-        "stderr={}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).expect("utf-8 stdout");
-    let docs: Vec<Value> = stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| serde_json::from_str(l).expect("valid json line"))
-        .collect();
-    assert_eq!(docs.len(), 2, "expected 2 plan lines, got: {stdout}");
-    assert_eq!(docs[0]["product"], "obscura");
-    assert_eq!(docs[0]["dry_run"], true);
-    assert_eq!(docs[1]["dry_run"], true);
-    assert_eq!(leftovers(&dir), Vec::<String>::new());
-    std::fs::remove_dir_all(dir).ok();
 }

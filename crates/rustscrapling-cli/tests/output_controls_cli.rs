@@ -22,8 +22,7 @@ fn bin_cmd() -> Command {
         "RUSTSCRAPLING_DAEMON_STATE",
         "/nonexistent/output-controls/daemon.json",
     )
-    .env_remove("RUSTSCRAPLING_CHROME_PATH")
-    .env_remove("RUSTSCRAPLING_OBSCURA_PATH");
+    .env_remove("RUSTSCRAPLING_CHROME_PATH");
     cmd
 }
 

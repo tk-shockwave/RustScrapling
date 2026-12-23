@@ -1,4 +1,4 @@
-//! Mock CDP tests for Issue #85 (upstream `h4ckf0r0day/obscura#1721`):
+//! Mock CDP tests for Issue #85 (a wedged CDP server):
 //! early detection of a wedged/unresponsive CDP server during `Page.navigate`
 //! without penalizing slow-but-alive navigations, transient CDP errors, or
 //! active event streams.

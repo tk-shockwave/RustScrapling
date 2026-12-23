@@ -13,7 +13,7 @@
 //!   device metrics override, the way Playwright's `crPage._updateViewport`
 //!   does (`Browser.getWindowForTarget` → `Browser.setWindowBounds`).
 //!
-//! A browser without a window (Obscura, the old headless shell) answers those
+//! A browser without a window (Lightpanda, the old headless shell) answers those
 //! window commands with an error; the viewport override must still apply.
 
 use futures_util::{SinkExt, StreamExt};
@@ -37,7 +37,7 @@ enum Window {
     /// A browser window in the named state, 1280x960 — the size the launch used
     /// to ask for, so a resize that never happens is visible.
     State(&'static str),
-    /// No window at all: the command is refused, as Obscura refuses it.
+    /// No window at all: the command is refused, as a windowless server does.
     None,
 }
 

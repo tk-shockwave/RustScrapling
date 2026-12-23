@@ -31,7 +31,7 @@
 | **14コマンド統合 CLI** (`#441`, `#442`, `#462`) | 38 コマンドを **14 個の取得特化コマンド**（`auto` / `research` / `crawl` / `source` / `select` / `extract` / `playbook` / `auth` / `daemon` / `mcp` / `skills` / `install` / `doctor` / `shell`）へ統合。`--version` 最小 **`3.31 ms`**、`Cargo.lock` **399 パッケージ**維持。 |
 | **Tier 0.5 / Tier 1.5 ゼロ DOM 取得** (`#466`, `#458`, `#438`) | **Markdown for Agents**・**Content Signals / AIPREF**・**RFC 9421 Web Bot Auth**・**`llms.txt` v2** に加え、ブラウザ起動なしで **Next.js RSC / Nuxt 3 / SvelteKit / Remix / Astro / Docusaurus / VitePress / JSON-LD** を直接抽出。 |
 | **WCXB 7種適応抽出＆ゼロアロケ高速化** (`#465`, `#472`, `#408`) | 表・コード・数式を高精度保持する **WCXB 7種ルーティング**＋2パス **`fit_markdown`**、`libxml2` SAX2 直接ストリーミング、SWAR エスケープ、単一パス DOM→Markdown 変換。 |
-| **次世代ブラウザ・AXTree・Daemon** (`#467`, `#468`, `#457`) | **CDP ネイティブ AXTree スナップショット**（安定 ref・差分モード・WebMCP プローブ）、**Lightpanda 1.0** 外部 CDP 対応、**Obscura Phase B**、RSS 重み付きコンテキストプール＆即時 RSS Watchdog。 |
+| **次世代ブラウザ・AXTree・Daemon** (`#467`, `#468`, `#457`) | **CDP ネイティブ AXTree スナップショット**（安定 ref・差分モード・WebMCP プローブ）、**Lightpanda 1.0** 外部 CDP 対応、RSS 重み付きコンテキストプール＆即時 RSS Watchdog。 |
 | **AI リサーチ＆MCP 2026-07-28＆Loop 8 実戦検証** (`#470`, `#471`, `#474`) | クエリ適応 **TMM+MMR 融合**・関連度ゲート・HTTP 200 reCAPTCHA 遮断（**リーク 0**・実戦所要時間 **−15.7%**・コスト **−18.0%**・stderr **−43.1%**）、**MCP 2026-07-28**（ステートレス `discover`・完全 `ToolAnnotations`）、**Yahoo! リアルタイム検索**対応、**7軸 Exa/Firecrawl スコアカード**（`rscr doctor --bench --compare`）。 |
 
 ## これで何ができるか（用途別ガイド）
@@ -83,7 +83,7 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 
 ## 本家 Scrapling との違い
 
-- **Obscura が既定、WAF チャレンジは Chrome。** ブラウザ段は [Obscura](https://github.com/h4ckf0r0day/obscura) を既定で使い、認識した 6 WAF ベンダー（Cloudflare / DataDome / Akamai / PerimeterX / AWS WAF / Incapsula）のチャレンジは Chrome で処理します（[docs/DECISIONS.md](DECISIONS.md) D-041, D-044, D-061）。取得した clearance は同じホストの後続リクエストで HTTP のまま再利用します。
+- **ブラウザは Chrome。軽いエンジンを前に置ける。** ブラウザ段は Chrome を使います。daemon に [Lightpanda](https://github.com/lightpanda-io/browser) のバイナリを指定すると、まず Lightpanda で開き、読めなかったページだけを Chrome が引き継ぎます（[docs/DECISIONS.md](DECISIONS.md) D-064, D-073）。認識した 6 WAF ベンダー（Cloudflare / DataDome / Akamai / PerimeterX / AWS WAF / Incapsula）のチャレンジは、必ず Chrome で処理します（D-061）。取得した clearance は同じホストの後続リクエストで HTTP のまま再利用します。
 - **HTTP → ブラウザ → Headed の自動繰り上げ。** `rustscrapling auto` は HTTP から始め、本文が薄いときやブロックされたときに上の段へ上がります。
 - **AI エージェント前提の既定値。** 標準出力は既定でバージョン付き JSON、エラーは標準エラーに型付き JSON、`--out FILE` の極小レシート、`--max-chars N` の文字数上限、不可視テキストの自動サニタイズ、版一致 `SKILL.md` を出す `skills get` を備えています。
 - **daemon がホストごとの段を学習する。** daemon はホストごとに通った段を覚え、再起動直後と 10 分ごとに HTTP から試し直します（D-050）。`rustscrapling learning` でドメイン単位の統計（URL・本文なし）を書き出し・読み込みできます。
@@ -105,14 +105,11 @@ curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/i
 用途に応じたオプション（`sudo` 不要）:
 
 ```sh
-# HTTP / PDF / MCP のみ利用する場合（Obscura 約 75 MB をスキップ）
+# HTTP / PDF / MCP のみ利用する場合（Chrome 約 200 MB をスキップ）
 curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --no-browser
-
-# Obscura（既定）と Chrome for Testing（WAF 用）をまとめて導入
-curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.sh | sh -s -- --with-chrome
 ```
 
-[scripts/install.sh](../scripts/install.sh) は `SHA256SUMS` の検証と実行チェックを行い、`~/.local/bin/rustscrapling`（および短い別名 `rscr`）へ配置します。環境変数 `RUSTSCRAPLING_VERSION=v0.1.2`（版指定）、`RUSTSCRAPLING_INSTALL_DIR`（配置先）、`RUSTSCRAPLING_SKIP_BROWSER=1`（ブラウザ省略）、`RUSTSCRAPLING_WITH_CHROME=1`（Chrome 同時導入）に対応しています。
+[scripts/install.sh](../scripts/install.sh) は `SHA256SUMS` の検証と実行チェックを行い、`~/.local/bin/rustscrapling`（および短い別名 `rscr`）へ配置し、Chrome for Testing を導入します。環境変数 `RUSTSCRAPLING_VERSION=v0.1.2`（版指定）、`RUSTSCRAPLING_INSTALL_DIR`（配置先）、`RUSTSCRAPLING_SKIP_BROWSER=1`（ブラウザ省略）に対応しています。
 
 `v0.1.2` 以降の配布アーカイブは `linux-x86_64`（glibc 2.35+）・`linux-aarch64`・`darwin-aarch64`（Apple Silicon）・`windows-x86_64` の 4 プラットフォームで `libxml2` 2.14.6 を静的リンクしており、実行時の `libxml2.so` / `libicu` 依存はありません（`SBOM.cdx.json` と `SHA256SUMS` 同梱）。
 
@@ -122,7 +119,7 @@ curl -fsSL https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/i
 irm https://raw.githubusercontent.com/iiinno/RustScrapling/main/scripts/install.ps1 | iex
 ```
 
-[scripts/install.ps1](../scripts/install.ps1) は `SHA256SUMS` を検証して `%LOCALAPPDATA%\rustscrapling\bin\rustscrapling.exe` に配置し、管理者権限なしで Obscura まで導入します（`RUSTSCRAPLING_SKIP_BROWSER=1` で省略、`RUSTSCRAPLING_WITH_CHROME=1` で Chrome も同時導入）。
+[scripts/install.ps1](../scripts/install.ps1) は `SHA256SUMS` を検証して `%LOCALAPPDATA%\rustscrapling\bin\rustscrapling.exe` に配置し、管理者権限なしで Chrome for Testing まで導入します（`RUSTSCRAPLING_SKIP_BROWSER=1` で省略）。
 
 ### ソースからビルドする
 
@@ -131,22 +128,21 @@ Ubuntu 24.04 / Debian 12 での手順は英語版 [README.md](../README.md) の�
 ### ブラウザ導入と診断
 
 ```sh
-rustscrapling install obscura   # Obscura 0.2.8（既定のブラウザ）
-rustscrapling install chrome    # Chrome for Testing（Cloudflare 用）
-rustscrapling install all       # Obscura と Chrome for Testing を一括導入
+rustscrapling install chrome    # Chrome for Testing（約 200 MB）
 rustscrapling doctor            # ブラウザ・共有ライブラリ・sandbox の状態を確認
 ```
 
-どちらも固定版のアーカイブをダウンロードし、サイズと SHA-256 を検証して利用者ごとのディレクトリ（`RUSTSCRAPLING_BROWSERS_PATH`、既定は Linux `~/.local/share/rustscrapling/browsers`、macOS `~/Library/Application Support/rustscrapling/browsers`、Windows `%LOCALAPPDATA%\rustscrapling\browsers`）へ展開します。Obscura は別ライセンスのプロジェクトです。
+`install chrome` は固定版のアーカイブをダウンロードし、サイズと SHA-256 を検証して利用者ごとのディレクトリ（`RUSTSCRAPLING_BROWSERS_PATH`、既定は Linux `~/.local/share/rustscrapling/browsers`、macOS `~/Library/Application Support/rustscrapling/browsers`、Windows `%LOCALAPPDATA%\rustscrapling\browsers`）へ展開します。
 
 使うブラウザは次の順で決まります。
 
-1. `--cdp-url`、`--obscura-path`、`--chrome-path` のどれかを指定すると、そのブラウザだけを使います。
-2. `RUSTSCRAPLING_LIGHTPANDA_PATH` が自分で入れた Lightpanda を指しているときだけ、daemon は Lightpanda を先に使います。WAF の challenge、アクセスの拒否、時間切れ、中身がほとんどないページは Chrome が引き継ぎ、そのホストは1時間(challenge の後は24時間)Chrome で直接取ります。Lightpanda は AGPL-3.0 なので、CDP で接続するだけで、同梱も自動取得もしません。daemon 向けの設定で、単発の `auto` は入っている Chrome か Obscura を使います。
-3. どちらもなければ Obscura を使います。`RUSTSCRAPLING_OBSCURA_PATH`、`rustscrapling install obscura` で入れたもの、`PATH` の順に探します。
-4. Chrome は `RUSTSCRAPLING_CHROME_PATH`、`rustscrapling install` で入れたもの、OS の標準の場所の順に探します。Cloudflare の challenge を担当し、Obscura が答えられないときも引き継ぎます。Obscura がないときは Chrome だけを使います。
+1. `--cdp-url` か `--chrome-path` を指定すると、そのブラウザだけを使います。
+2. `RUSTSCRAPLING_LIGHTPANDA_PATH` が自分で入れた Lightpanda を指しているときだけ、daemon は Lightpanda を先に使います。WAF の challenge、アクセスの拒否、時間切れ、中身がほとんどないページは Chrome が引き継ぎ、そのホストは1時間(challenge の後は24時間)Chrome で直接取ります。Lightpanda は AGPL-3.0 なので、CDP で接続するだけで、同梱も自動取得もしません。daemon 向けの設定で、単発の `auto` は Chrome を使います。
+3. Chrome は `RUSTSCRAPLING_CHROME_PATH`、`rustscrapling install` で入れたもの、OS の標準の場所の順に探します。
 
-ブラウザが見つからないときは、`rustscrapling install obscura` を案内する型付きのエラーになります。daemon は起動時にブラウザを探すので、入れたあとは再起動してください。
+ブラウザが要るページで Chrome が見つからないときは、一度だけ Chrome for Testing を自動で入れます。`RUSTSCRAPLING_NO_AUTO_INSTALL=1` か `--no-input` を指定したとき、または CI（`CI=true`）では、入れずに `rustscrapling install` を案内する型付きのエラーを返します。
+
+Ubuntu 23.10 以降は、システムのディレクトリの外にあるブラウザに sandbox を許しません。そのままでは Chrome for Testing が起動しないので、Google Chrome を `.deb` で入れるか、`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` で許可してください。
 
 ## クイックスタート
 
@@ -177,18 +173,18 @@ rustscrapling extract get https://example.com page.md
 | クロール・調査 | `research`（検索・並列取得・引用付き Markdown/JSONL）、`crawl`（上限付き TOML 仕様、NDJSON/JSON/CSV/XML/WARC）、`replay`（WARC から再現） |
 | 認証・daemon・セッション | `auth`（専用ログインプロファイル・ドメイン許可）、`daemon start/stop/status`、`session`、`network`、`learning` |
 | AI・連携 | `mcp`（16 ツール）、`skills`（版一致の `SKILL.md` 出力）、`shell`（対話コンソール）、`plugin`、`vault`（暗号化資格情報） |
-| 準備・診断 | `install`（`obscura` / `chrome` / `all`、SHA-256 検証付き、OS パッケージ変更なし）、`doctor` |
+| 準備・診断 | `install`（Chrome for Testing、SHA-256 検証付き、OS パッケージ変更なし）、`doctor` |
 
 ```bash
 rustscrapling select page.html --css '.product' --id product --auto-save --url https://example.com
 rustscrapling relocate changed.html --id product --compat --url https://example.com
-rustscrapling fetch https://example.com --obscura-path /path/to/obscura
-rustscrapling install obscura --dry-run
+rustscrapling auto https://example.com --tier browser --chrome-path /path/to/chrome
+rustscrapling install --dry-run
 rustscrapling daemon start
 rustscrapling mcp
 ```
 
-ブラウザを探す順は「導入」の「ブラウザ」にあります。Obscura には画面ありのモードがなく、`localStorage` の保存と復元もできません。これらの操作は成功を装わず、型付きのエラーを返します。
+ブラウザを探す順は「導入」の「ブラウザ導入と診断」にあります。
 
 Python Scrapling との対応は次のとおりです。
 
@@ -224,4 +220,4 @@ Python Scrapling との対応は次のとおりです。
 
 ## ライセンスと帰属
 
-プロジェクトのコードは BSD-3-Clause です（[LICENSE](../LICENSE)）。RustScrapling は Karim Shoair 氏の Scrapling（BSD-3-Clause）を作り直したものです。本家とその他の第三者の表示は [NOTICE](../NOTICE) にあり、ライセンス全文は [licenses/](../licenses/) にあります。Obscura と Chrome for Testing は別に取得するもので、それぞれのライセンスに従います。依存関係の一覧は `SBOM.cdx.json` に収めています。バイナリを再配布するときは、依存のライセンスを確認してください。
+プロジェクトのコードは BSD-3-Clause です（[LICENSE](../LICENSE)）。RustScrapling は Karim Shoair 氏の Scrapling（BSD-3-Clause）を作り直したものです。本家とその他の第三者の表示は [NOTICE](../NOTICE) にあり、ライセンス全文は [licenses/](../licenses/) にあります。Chrome for Testing は別に取得するもので、そのライセンスに従います。依存関係の一覧は `SBOM.cdx.json` に収めています。バイナリを再配布するときは、依存のライセンスを確認してください。

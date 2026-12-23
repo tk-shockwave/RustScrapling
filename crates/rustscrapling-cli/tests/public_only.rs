@@ -54,7 +54,6 @@ fn run(args: &[&str], public_only: Option<&str>, extra: &[(&str, &str)]) -> Outp
 }
 
 fn error_of(output: &Output) -> Value {
-    // An explicit `--obscura-path` prints a deprecation notice before the error.
     let stderr = String::from_utf8_lossy(&output.stderr);
     serde_json::from_str(stderr.lines().last().unwrap_or_default())
         .or_else(|_| serde_json::from_slice(&output.stdout))
@@ -114,17 +113,17 @@ fn an_explicit_off_value_keeps_the_old_behaviour() {
     );
 }
 
-/// The browser tier: Obscura is launched behind the D-027 guard, which refuses
-/// the loopback page. Skipped where no Obscura is installed.
+/// The browser tier: Chrome is launched behind the D-027 guard, which refuses
+/// the loopback page. Skipped without `RUSTSCRAPLING_CHROME_PATH`.
 #[test]
 fn the_browser_tier_refuses_a_loopback_destination() {
-    let Some(obscura) = std::env::var_os("RUSTSCRAPLING_OBSCURA_PATH")
+    let Some(chrome) = std::env::var_os("RUSTSCRAPLING_CHROME_PATH")
         .filter(|path| std::path::Path::new(path).is_file())
     else {
-        eprintln!("Obscura not available; browser public-only test skipped");
+        eprintln!("RUSTSCRAPLING_CHROME_PATH is not set; browser public-only test skipped");
         return;
     };
-    let obscura = obscura.to_string_lossy().into_owned();
+    let chrome = chrome.to_string_lossy().into_owned();
     let url = format!("http://127.0.0.1:{}/", serve());
     let allowed = run(
         &[
@@ -134,8 +133,8 @@ fn the_browser_tier_refuses_a_loopback_destination() {
             &url,
             "--format",
             "json",
-            "--obscura-path",
-            &obscura,
+            "--chrome-path",
+            &chrome,
         ],
         None,
         &[],
@@ -154,8 +153,8 @@ fn the_browser_tier_refuses_a_loopback_destination() {
             &url,
             "--format",
             "json",
-            "--obscura-path",
-            &obscura,
+            "--chrome-path",
+            &chrome,
         ],
         Some("1"),
         &[],

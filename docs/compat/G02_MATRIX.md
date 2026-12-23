@@ -5,7 +5,7 @@
 `—` はその入口に当該操作が存在しない（構造的な欠落）ことを示す。すべて localhost のみ、外部ネットワーク不要。
 
 - 実行ジョブ: `linux`（`cargo test --workspace --lib --tests`）、`chrome-e2e`、`chrome-matrix`（実 Chrome のみ）。`T*` は `linux` ジョブ。
-- ブラウザ: `T02`・`T04`・`T05`・`T06` は CI が導入する Obscura（`RUSTSCRAPLING_OBSCURA_PATH`）に CDP 接続する。未設定の環境では同じ呼び出しを**型付きエラー**で検証する（テストは緑のまま）。
+- ブラウザ: `T02`・`T04`・`T05`・`T06` は CI ランナーの Chrome（`RUSTSCRAPLING_CHROME_PATH`）に CDP 接続する。未設定の環境では同じ呼び出しを**型付きエラー**で検証する（テストは緑のまま）。
 - 同時実行: `T07` が 8 クライアント × 4 操作を 1 daemon に並列投入し、結果の取り違え・デッドロック・FD 増加が無いことを検査する。件数・所要時間・エラー 0 はテストが実 stderr に書くため CI ログに残る。
 - 直近の緑: workflow run `46176436926`（SHA `671c99e`、Ubuntu 24.04、全ジョブ success）。同ログの `g02_matrix` は 7 passed、`[G-02 concurrency] clients=8 operations=32 errors=0 elapsed=3.13s daemon_requests=16 fds=Some(13)->Some(13)`。
 - 最終コミット（本表のみ更新）SHA `655fc4a` も run `46177488730` で全ジョブ success（`linux` ジョブは `crates/rustscrapling-daemon/tests/local_e2e.rs` の既知の単発フレーク 1 件のため再実行）。同ログの同時実行行は `clients=8 operations=32 errors=0 elapsed=3.05s daemon_requests=16 fds=Some(13)->Some(13)`。
@@ -15,7 +15,7 @@
 | キー | テスト ID |
 | --- | --- |
 | T01 | `crates/rustscrapling-cli/tests/g02_matrix.rs::cli_single_shot_operations_and_typed_errors` |
-| T02 | `crates/rustscrapling-cli/tests/g02_matrix.rs::cli_browser_tier_commands_use_obscura` |
+| T02 | `crates/rustscrapling-cli/tests/g02_matrix.rs::cli_browser_tier_commands_use_chrome` |
 | T03 | `crates/rustscrapling-cli/tests/g02_matrix.rs::daemon_ipc_operations_and_restart_are_typed` |
 | T04 | `crates/rustscrapling-cli/tests/g02_matrix.rs::daemon_hosts_browser_session_tools` |
 | T05 | `crates/rustscrapling-cli/tests/g02_matrix.rs::mcp_stdio_serves_all_tools` |
@@ -31,11 +31,10 @@
 | M01 | `crates/rustscrapling-cli/tests/mcp_command.rs::mcp_subcommand_lists_the_upstream_tools` |
 | M02 | `crates/rustscrapling-cli/tests/mcp_command.rs::mcp_streamable_http_requires_token_and_checks_hosts` |
 | S01 | `crates/rustscrapling-mcp/tests/stdio.rs::stdio_initialize_list_and_tool_calls` |
-| O01 | `crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::fetch_once_renders_javascript` |
-| O02 | `crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::session_open_fetch_extract_and_screenshot` |
-| O03 | `crates/rustscrapling-mcp/tests/obscura_cdp_e2e.rs::unsupported_local_storage_is_a_typed_error` |
+| O01 | `crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::fetch_once_renders_javascript` |
+| O02 | `crates/rustscrapling-mcp/tests/attached_chrome_e2e.rs::session_open_fetch_extract_and_screenshot` |
 | R01 | `crates/rustscrapling-mcp/tests/runtime.rs::real_http_and_http_session_round_trip` |
-| K01 | `crates/rustscrapling-mcp/tests/mock_cdp.rs::state_roundtrip_and_screenshots_via_mock_cdp` † |
+| K01 | `crates/rustscrapling-mcp/tests/mock_cdp.rs::state_roundtrip_and_screenshots_via_mock_cdp` |
 | A01 | `crates/rustscrapling-mcp/tests/actions_runtime.rs::actions_are_validated_like_upstream_before_the_session_is_used` |
 | A02 | `crates/rustscrapling-mcp/tests/actions_runtime.rs::browser_actions_chain_on_real_chrome_if_available` |
 | N01 | `crates/rustscrapling-mcp/tests/network_cdp.rs::response_bodies_are_redacted_and_ids_survive_evictions` |
@@ -70,9 +69,7 @@
 | D04 | `crates/rustscrapling-daemon/tests/local_e2e.rs::expired_and_corrupted_persistent_rows_are_not_restored` |
 | D05 | `crates/rustscrapling-daemon/tests/local_e2e.rs::revalidation_with_no_store_removes_old_disk_entry` |
 | I01 | `crates/rustscrapling-daemon/tests/ipc_security.rs::unauthenticated_malformed_oversized_and_stalled_requests_are_refused` |
-| B01 | `crates/rustscrapling-browser/tests/local_chrome.rs::local_browser_navigation_reuse_external_connection_and_shadow_dom` † |
-
-† 成功パスが実ブラウザではなく mock CDP / 実 Chrome 前提のテスト（下の「既知の制約」参照）。
+| B01 | `crates/rustscrapling-browser/tests/local_chrome.rs::local_browser_navigation_reuse_external_connection_and_shadow_dom` |
 
 ## 1. CLI サブコマンド（`crates/rustscrapling-cli/src/main.rs`）
 
@@ -87,7 +84,7 @@
 | `session request`（HTTP） | T03, T07, E07 | T03, T07 | T05（`session_make_request`） | T06（同） |
 | `session list` | T03, T04, T07, E07 | T03, T07 | T05（`list_sessions`） | T06（同） |
 | `session close` | T03, T04, E07 | T03 | T05（`close_session`） | T06（同） |
-| `session save-state` / `load-state` | T04（Obscura は型付き拒否）, B01 † | T04 | T05, O03 † | T06, O03 † |
+| `session save-state` / `load-state` | T04, B01 | T04 | T05 | T06 |
 | `session tool <name>`（16 ツール） | T03, T04 | T03, T04 | T05 | T06 |
 | `mcp`（stdio） | M01, T05, S01 | — | T05, S01 | — |
 | `mcp --http` | M02, T06, U05 | — | — | T06, M02 |
@@ -114,8 +111,8 @@
 | ツール # | 名前 | CLI→daemon（`session tool`） | MCP stdio | MCP HTTP |
 | --- | --- | --- | --- | --- |
 | 1 | `browser_open` | T04, E07 | T05, O02, S01（起動失敗は型付き） | T06 |
-| 2 | `browser_save_state` | T04（型付き拒否）, B01 † | T05, O03 †, K01 † | T06, O03 † |
-| 3 | `browser_load_state` | T04（型付き拒否）, B01 † | T05, O03 †, K01 † | T06, O03 † |
+| 2 | `browser_save_state` | T04, B01 | T05, K01 | T06 |
+| 3 | `browser_load_state` | T04, B01 | T05, K01 | T06 |
 | 4 | `open_request_session` | T03, T07 | T05, R01 | T06, R01 |
 | 5 | `close_session` | T03, T04 | T05 | T06 |
 | 6 | `list_sessions` | T03, T04, T07 | T05 | T06 |
@@ -128,7 +125,7 @@
 | 13 | `browser_evaluate` | T04 | T05 | T06 |
 | 14 | `browser_network_requests` | T04 | T05, N01 | T06 |
 | 15 | `browser_network_request` | T04 | T05, N01 | T06 |
-| 16 | `browser_screenshot` | T04 | T05, O02, K01 † | T06 |
+| 16 | `browser_screenshot` | T04 | T05, O02, K01 | T06 |
 
 ## 3. daemon IPC 操作（`crates/rustscrapling-daemon/src/protocol.rs`）
 
@@ -172,9 +169,8 @@
 | 単発 API の単一化・レート制御 | 同一 URL の同時要求が 1 回の上流要求に集約され、ホスト毎レート制御と 304 再検証が機能する | D01 |
 | MCP サーバー内のセッション共有 | 1 プロセス内で HTTP/browser セッションを跨いで再利用 | R01, O02 |
 
-## 既知の制約（†）
+## 既知の制約
 
-1. `browser_save_state` / `browser_load_state` の**成功パス**は、CI の `linux` ジョブに入る Obscura が CDP の storage-key を実装していないため、`browser_protocol` / `browser_io` の型付き拒否としてのみ実 E2E で確認している（T04・T05・T06・O03）。成功パスは mock CDP の K01 と、実 Chrome がある環境での B01 で検証する。実 Chrome を `linux` ジョブへ入れる変更（CI 定義）は本表の範囲外。
-2. Obscura を起動する `T02`・`T04`・`T05`・`T06` は 1 本の Mutex で直列化する。小さい runner で複数の headless ブラウザが同時に走ると、同じジョブ内の他のブラウザ試験（`crates/rustscrapling-mcp`）が起動待ちでタイムアウトするため。
-3. `extract fetch` と `shell fetch` はブラウザ必須のため `chrome-matrix` ジョブの実 Chrome テスト（X03・C03）で確認する。
-4. `install` の実ダウンロードは `chrome-matrix` ジョブ（CH1）で確認し、単体では引数検証・チェックサム不一致・dry-run（N02〜N04、U07）を確認する。
+1. Chrome を起動する `T02`・`T04`・`T05`・`T06` は 1 本の Mutex で直列化する。小さい runner で複数の headless ブラウザが同時に走ると、同じジョブ内の他のブラウザ試験（`crates/rustscrapling-mcp`）が起動待ちでタイムアウトするため。
+2. `extract fetch` と `shell fetch` はブラウザ必須のため `chrome-matrix` ジョブの実 Chrome テスト（X03・C03）で確認する。
+3. `install` の実ダウンロードは `chrome-matrix` ジョブ（CH1）で確認し、単体では引数検証・チェックサム不一致・dry-run（N02〜N04、U07）を確認する。

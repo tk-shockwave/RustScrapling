@@ -548,19 +548,14 @@ impl Shell {
         }
         let url = url.ok_or_else(|| usage("a URL is required"))?;
         if self.browser.is_none() {
-            self.browser = BrowserLane::open(
-                self.chrome_path.clone(),
-                None,
-                self.cdp_url.clone(),
-                None,
-                None,
-            );
+            self.browser =
+                BrowserLane::open(self.chrome_path.clone(), self.cdp_url.clone(), None, None);
         }
         let browser = self.browser.clone().ok_or_else(|| {
             fail(
                 "unsupported",
-                "no Obscura/Chrome executable or CDP endpoint is configured",
-                "Run `rustscrapling install obscura`, pass --chrome-path or --cdp-url, or set RUSTSCRAPLING_OBSCURA_PATH / RUSTSCRAPLING_CHROME_PATH",
+                "no Chrome executable or CDP endpoint is configured",
+                "Run `rustscrapling install`, pass --chrome-path or --cdp-url, or set RUSTSCRAPLING_CHROME_PATH",
             )
         })?;
         let backend = browser.backend();

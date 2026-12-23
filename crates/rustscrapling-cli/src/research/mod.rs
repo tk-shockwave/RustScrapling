@@ -118,7 +118,7 @@ pub struct ResearchArgs {
     /// Maximum concurrent fetch tasks.
     #[arg(long, default_value_t = 6)]
     pub concurrency: usize,
-    /// Acquisition tier: "auto" (default; escalates to Obscura or Chrome when
+    /// Acquisition tier: "auto" (default; escalates to a browser when
     /// one is installed, as `rustscrapling auto` does) or "http".
     #[arg(long, value_enum, default_value_t = ResearchTier::Auto)]
     pub tier: ResearchTier,

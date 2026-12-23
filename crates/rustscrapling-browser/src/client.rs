@@ -11,7 +11,7 @@ pub struct BrowserClient {
     default_page: Arc<Mutex<Option<BrowserPage>>>,
     /// Set when the default tab did not answer the navigation that parks it
     /// (D-066): the browser is still busy with the page it was asked to leave,
-    /// as Obscura is with a navigation the fetch gave up on (#487).
+    /// such as a navigation the fetch gave up on (#487).
     pub(super) unresponsive: Arc<AtomicBool>,
     owned_child: Option<Child>,
     pub(super) owned_profile: Option<PathBuf>,
@@ -170,106 +170,6 @@ impl BrowserClient {
             net_guard,
             init_script: options.init_script,
             proxy_auth: options.proxy_auth,
-            recorded: tracker.origins,
-            origin_tracker: tracker.task,
-        })
-    }
-
-    /// Launch `obscura serve` on a kernel-assigned loopback port with a
-    /// private temporary storage directory. The server is killed when the
-    /// client is shut down or dropped, and the directory is removed like a
-    /// Chrome profile: the readiness wait and the connect below both discard
-    /// it (and the child) before returning an error.
-    pub async fn launch_obscura(options: ObscuraOptions) -> Result<Self, BrowserError> {
-        if !options.obscura_path.is_file() {
-            return Err(BrowserError::InvalidArgument(format!(
-                "Obscura executable not found: {}",
-                options.obscura_path.display()
-            )));
-        }
-        backend::emit_obscura_deprecation_notice_once("launch_obscura");
-        validate_proxy(options.proxy.as_deref())?;
-        let net_guard = start_net_guard(&options.net_guard, options.proxy.as_deref()).await?;
-        let profile = private_temp_dir().await?;
-        let storage = profile.join("storage");
-        if let Err(error) = tokio::fs::create_dir(&storage).await {
-            discard_profile(&profile).await;
-            return Err(BrowserError::Io(error.to_string()));
-        }
-        let ready = profile.join("ready.json");
-        let mut cmd = Command::new(&options.obscura_path);
-        if options.stealth {
-            cmd.arg("--stealth");
-        }
-        if options.allow_private_network || net_guard.is_some() {
-            // The guard's proxy is a loopback listener, and Obscura refuses
-            // loopback destinations (its own SSRF guard) unless this is set.
-            // With a guard the proxy is the authority for what may be dialled
-            // (D-027), so Obscura's guard is not a second line of defence here.
-            cmd.arg("--allow-private-network");
-        }
-        cmd.arg("serve")
-            .arg("--host")
-            .arg("127.0.0.1")
-            .arg("--port")
-            .arg("0")
-            .arg("--quiet")
-            .arg("--storage-dir")
-            .arg(&storage)
-            .arg("--ready-file")
-            .arg(&ready)
-            .kill_on_drop(true);
-        if let Some(proxy) = &options.proxy {
-            cmd.arg("--proxy").arg(proxy);
-        }
-        if let Some(guard) = &net_guard {
-            // `endpoint()` carries credentials only for a guard started with
-            // `with_proxy_token`; the launch path above does not, because the
-            // pinned Obscura build does not send `Proxy-Authorization` for
-            // plain-http requests (D-027).
-            cmd.arg("--proxy").arg(guard.endpoint());
-        }
-        cmd.stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        die_with_parent(&mut cmd);
-        let mut child = match cmd.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                discard_profile(&profile).await;
-                return Err(BrowserError::Io(error.to_string()));
-            }
-        };
-        let endpoint = match read_obscura_ready_file(&ready, &mut child).await {
-            Ok(endpoint) => endpoint,
-            Err(error) => {
-                let _ = child.kill().await;
-                discard_profile(&profile).await;
-                return Err(error);
-            }
-        };
-        let connection = match Connection::connect(&endpoint).await {
-            Ok(connection) => connection,
-            Err(error) => {
-                let _ = child.kill().await;
-                discard_profile(&profile).await;
-                return Err(error);
-            }
-        };
-        let tracker = OriginTracker::spawn(&connection);
-        Ok(Self {
-            connection,
-            endpoint,
-            backend: BrowserBackend::Obscura,
-            default_page: Arc::new(Mutex::new(None)),
-            unresponsive: Arc::new(AtomicBool::new(false)),
-            owned_child: Some(child),
-            owned_profile: Some(profile),
-            net_guard,
-            init_script: options.init_script,
-            // Obscura has no `Fetch.authRequired` hook, so its options carry
-            // no credentials; the MCP layer refuses one instead of dropping it.
-            proxy_auth: None,
             recorded: tracker.origins,
             origin_tracker: tracker.task,
         })
@@ -886,7 +786,7 @@ impl BrowserClient {
             return self.save_state().await;
         }
         // `storage_context` doubles as the capability probe: an engine without
-        // `Storage.getStorageKeyForFrame` (Obscura v0.2.7) fails here with the
+        // `Storage.getStorageKeyForFrame` fails here with the
         // message the MCP fallback recognises, before a page is opened.
         let context = page.storage_context().await?;
         let collected = BrowserOriginState {
@@ -1104,7 +1004,7 @@ impl BrowserClient {
 
     /// Whether this engine implements the CDP storage domain at all. Chrome
     /// refuses the key of an opaque (`about:blank`) frame, which still proves
-    /// the domain exists; Obscura answers `{}` for every frame.
+    /// the domain exists; an engine without it answers `{}` for every frame.
     async fn storage_domains_supported(&self, page: &BrowserPage) -> Result<bool, BrowserError> {
         let frame_id = page.main_frame_id().await?;
         match page

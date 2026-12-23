@@ -1340,9 +1340,6 @@ fn daemon_incompatible_reasons(options: &RequestOptions) -> Vec<&'static str> {
     if options.chrome_path.is_some() {
         reasons.push("chrome_path");
     }
-    if options.obscura_path.is_some() {
-        reasons.push("obscura_path");
-    }
     if options.cdp_url.is_some() {
         reasons.push("cdp_url");
     }

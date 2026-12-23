@@ -131,7 +131,7 @@ async fn a_missing_browser_is_typed_and_names_the_installer() {
         .unwrap_err();
     assert_eq!(error.kind, FetchErrorKind::BrowserUnavailable);
     assert!(
-        error.hint.contains("rustscrapling install obscura"),
+        error.hint.contains("rustscrapling install"),
         "{}",
         error.hint
     );
@@ -267,15 +267,15 @@ async fn a_host_learned_on_the_headed_tier_is_still_fetched_there() {
 
 #[tokio::test]
 async fn a_challenged_primary_page_is_refetched_on_the_fallback() {
-    let obscura = Scripted::new(Ok((403, challenge())));
+    let lightpanda = Scripted::new(Ok((403, challenge())));
     let chrome = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/protected", false)
         .await
         .unwrap();
     assert!(page.success());
-    assert_eq!(*obscura.calls.lock().await, 1);
+    assert_eq!(*lightpanda.calls.lock().await, 1);
     assert_eq!(*chrome.calls.lock().await, 1);
     let note = fallback_note(&page).expect("the switch must be recorded");
     assert_eq!(note.browser, "chrome");
@@ -309,12 +309,7 @@ async fn a_light_primary_hands_its_gaps_to_the_secondary_and_the_host_stays_ther
     ] {
         let light = Scripted::new(gap);
         let chrome = Scripted::new(Ok((200, article())));
-        let ladder = BrowserLadder::with_light_primary(
-            light.clone(),
-            "lightpanda",
-            chrome.clone(),
-            "chrome",
-        );
+        let ladder = BrowserLadder::new(light.clone(), "lightpanda", chrome.clone(), "chrome");
         for path in ["first", "second"] {
             let page = ladder
                 .fetch(&format!("https://example.com/{path}"), false)
@@ -345,8 +340,7 @@ async fn a_light_primary_keeps_pages_the_secondary_cannot_improve() {
     ] {
         let light = Scripted::new(Ok((status, body.clone())));
         let chrome = Scripted::new(Ok((200, article())));
-        let ladder =
-            BrowserLadder::with_light_primary(light, "lightpanda", chrome.clone(), "chrome");
+        let ladder = BrowserLadder::new(light, "lightpanda", chrome.clone(), "chrome");
         let page = ladder.fetch("https://example.com/", false).await.unwrap();
         assert_eq!((page.status, page.body), (status, body));
         assert_eq!(*chrome.calls.lock().await, 0);
@@ -355,12 +349,7 @@ async fn a_light_primary_keeps_pages_the_secondary_cannot_improve() {
     for no_better in [thin_render(), b"<html><body></body></html>".to_vec()] {
         let light = Scripted::new(Ok((200, thin_render())));
         let chrome = Scripted::new(Ok((200, no_better)));
-        let ladder = BrowserLadder::with_light_primary(
-            light.clone(),
-            "lightpanda",
-            chrome.clone(),
-            "chrome",
-        );
+        let ladder = BrowserLadder::new(light.clone(), "lightpanda", chrome.clone(), "chrome");
         // Chrome is asked once per address; an app may route by the fragment.
         for (url, chrome_calls) in [
             ("https://example.com/", 1),
@@ -379,7 +368,7 @@ async fn a_light_primary_keeps_pages_the_secondary_cannot_improve() {
     // A policy refusal is final: no engine may retry it.
     let light = Scripted::new(Err(failure(FetchErrorKind::InvalidRequest)));
     let chrome = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_light_primary(light, "lightpanda", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(light, "lightpanda", chrome.clone(), "chrome");
     let error = ladder
         .fetch("https://example.com/", false)
         .await
@@ -402,8 +391,7 @@ async fn a_light_primary_asks_again_when_the_secondary_gave_no_verdict() {
     ] {
         let light = Scripted::new(Ok((200, thin_render())));
         let chrome = Scripted::new(no_verdict.clone());
-        let ladder =
-            BrowserLadder::with_light_primary(light, "lightpanda", chrome.clone(), "chrome");
+        let ladder = BrowserLadder::new(light, "lightpanda", chrome.clone(), "chrome");
         for _ in 0..2 {
             let page = ladder.fetch("https://example.com/", false).await.unwrap();
             assert_eq!(page.body, thin_render());
@@ -452,8 +440,7 @@ async fn a_light_primary_never_changes_the_answer_by_skipping_the_secondary() {
     ] {
         let light = Scripted::new(Ok((200, light)));
         let chrome = Scripted::new(Ok((200, chrome)));
-        let ladder =
-            BrowserLadder::with_light_primary(light, "lightpanda", chrome.clone(), "chrome");
+        let ladder = BrowserLadder::new(light, "lightpanda", chrome.clone(), "chrome");
         for _ in 0..2 {
             let page = ladder.fetch("https://example.com/", false).await.unwrap();
             assert_eq!(kind(&page), defect);
@@ -464,7 +451,7 @@ async fn a_light_primary_never_changes_the_answer_by_skipping_the_secondary() {
 
 #[tokio::test]
 async fn a_short_page_behind_a_cleared_challenge_replaces_the_interstitial() {
-    // Obscura's interstitial has more visible text than the short page
+    // Lightpanda's interstitial has more visible text than the short page
     // Chrome reaches behind it; the 403 must not win (D-045).
     let interstitial = format!(
         "<html><head><title>Just a moment...</title></head><body><p>{}</p>\
@@ -473,9 +460,9 @@ async fn a_short_page_behind_a_cleared_challenge_replaces_the_interstitial() {
     )
     .into_bytes();
     let cleared = b"<html><body><h1>You bypassed the challenge</h1></body></html>".to_vec();
-    let obscura = Scripted::new(Ok((403, interstitial)));
+    let lightpanda = Scripted::new(Ok((403, interstitial)));
     let chrome = Scripted::new(Ok((200, cleared.clone())));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/protected", false)
         .await
@@ -490,7 +477,7 @@ async fn an_empty_javascript_shell_escalates_to_fallback_while_short_text_stays_
     // An empty shell fails post-render validation (`Empty`) and escalates to Chrome.
     let primary = Scripted::new(Ok((200, shell())));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary, "lightpanda", fallback.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/app", false)
         .await
@@ -505,7 +492,7 @@ async fn an_empty_javascript_shell_escalates_to_fallback_while_short_text_stays_
         b"<html><body><h1>Acme</h1><p>Build fast, ship faster.</p></body></html>".to_vec();
     let primary = Scripted::new(Ok((200, tagline)));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary, "lightpanda", fallback.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/tagline", false)
         .await
@@ -515,27 +502,17 @@ async fn an_empty_javascript_shell_escalates_to_fallback_while_short_text_stays_
 }
 
 #[tokio::test]
-async fn a_bare_refusal_is_not_sent_to_chrome() {
-    let primary = Scripted::new(Ok((403, b"<html><body><p>no</p></body></html>".to_vec())));
-    let fallback = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback.clone(), "chrome");
-    let page = ladder.fetch("https://example.com/r", false).await.unwrap();
-    assert_eq!(page.status, 403);
-    assert_eq!(*fallback.calls.lock().await, 0);
-}
-
-#[tokio::test]
 async fn a_cloudflare_host_goes_straight_to_chrome_after_its_first_challenge() {
-    let obscura = Scripted::new(Ok((403, challenge())));
+    let lightpanda = Scripted::new(Ok((403, challenge())));
     let chrome = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     ladder.fetch("https://cf.example/a", false).await.unwrap();
     let page = ladder.fetch("https://CF.example/b", false).await.unwrap();
     assert!(page.success());
     assert_eq!(
-        *obscura.calls.lock().await,
+        *lightpanda.calls.lock().await,
         1,
-        "the second page skips Obscura"
+        "the second page skips Lightpanda"
     );
     assert_eq!(*chrome.calls.lock().await, 2);
     assert_eq!(
@@ -544,14 +521,14 @@ async fn a_cloudflare_host_goes_straight_to_chrome_after_its_first_challenge() {
     );
     // Another host is not affected.
     ladder.fetch("https://plain.example/", false).await.unwrap();
-    assert_eq!(*obscura.calls.lock().await, 2);
+    assert_eq!(*lightpanda.calls.lock().await, 2);
 }
 
 #[tokio::test]
 async fn a_cloudflare_hint_skips_the_primary() {
-    let obscura = Scripted::new(Ok((200, article())));
+    let lightpanda = Scripted::new(Ok((200, article())));
     let chrome = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     ladder
         .fetch_cloudflare("https://cf.example/", false)
         .await
@@ -560,29 +537,29 @@ async fn a_cloudflare_hint_skips_the_primary() {
         .fetch("https://cf.example/next", false)
         .await
         .unwrap();
-    assert_eq!(*obscura.calls.lock().await, 0);
+    assert_eq!(*lightpanda.calls.lock().await, 0);
     assert_eq!(*chrome.calls.lock().await, 2);
 }
 
 #[tokio::test]
 async fn without_a_startable_chrome_the_hint_falls_back_to_the_primary() {
-    let obscura = Scripted::new(Ok((200, article())));
+    let lightpanda = Scripted::new(Ok((200, article())));
     let chrome = Scripted::new(Err(failure(FetchErrorKind::BrowserUnavailable)));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     let page = ladder
         .fetch_cloudflare("https://cf.example/", false)
         .await
         .unwrap();
     assert!(page.success());
     assert!(fallback_note(&page).is_none());
-    assert_eq!(*obscura.calls.lock().await, 1);
+    assert_eq!(*lightpanda.calls.lock().await, 1);
 }
 
 #[tokio::test]
 async fn headed_unavailable_chrome_error_is_not_masked_by_primary_failure() {
-    let obscura = Scripted::new(Err(FetchError::new(
+    let lightpanda = Scripted::new(Err(FetchError::new(
         FetchErrorKind::Transport,
-        "Obscura has no headed mode",
+        "Lightpanda has no headed mode",
         "use Chrome",
     )));
     let chrome = Scripted::new(Err(FetchError::new(
@@ -590,7 +567,7 @@ async fn headed_unavailable_chrome_error_is_not_masked_by_primary_failure() {
         "Could not initialize CDP browser: Missing X server or $DISPLAY",
         "set DISPLAY",
     )));
-    let ladder = BrowserLadder::with_fallback(obscura.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(lightpanda.clone(), "lightpanda", chrome.clone(), "chrome");
     let err = ladder
         .fetch_cloudflare("https://cf.example/", true)
         .await
@@ -602,7 +579,7 @@ async fn headed_unavailable_chrome_error_is_not_masked_by_primary_failure() {
         err.message
     );
     assert!(
-        err.message.contains("Obscura has no headed mode"),
+        err.message.contains("Lightpanda has no headed mode"),
         "expected primary context: {}",
         err.message
     );
@@ -691,8 +668,7 @@ fn the_cloudflare_header_alone_marks_a_challenge() {
 async fn a_usable_primary_page_never_touches_the_fallback() {
     let primary = Scripted::new(Ok((200, article())));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder =
-        BrowserLadder::with_fallback(primary.clone(), "obscura", fallback.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary.clone(), "lightpanda", fallback.clone(), "chrome");
     let page = ladder.fetch("https://example.com/a", false).await.unwrap();
     assert!(page.success());
     assert_eq!(*fallback.calls.lock().await, 0);
@@ -701,23 +677,10 @@ async fn a_usable_primary_page_never_touches_the_fallback() {
 }
 
 #[tokio::test]
-async fn a_primary_timeout_stays_the_answer() {
-    let primary = Scripted::new(Err(failure(FetchErrorKind::Timeout)));
-    let fallback = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback.clone(), "chrome");
-    let error = ladder
-        .fetch("https://example.com/slow", false)
-        .await
-        .unwrap_err();
-    assert_eq!(error.kind, FetchErrorKind::Timeout);
-    assert_eq!(*fallback.calls.lock().await, 0);
-}
-
-#[tokio::test]
 async fn an_unstartable_primary_is_refetched_and_recorded() {
     let primary = Scripted::new(Err(failure(FetchErrorKind::BrowserUnavailable)));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback, "chrome");
+    let ladder = BrowserLadder::new(primary, "lightpanda", fallback, "chrome");
     let page = ladder.fetch("https://example.com/", false).await.unwrap();
     assert!(page
         .protocol
@@ -729,7 +692,7 @@ async fn an_unstartable_primary_is_refetched_and_recorded() {
 async fn a_challenged_fallback_page_is_not_a_success() {
     let primary = Scripted::new(Err(failure(FetchErrorKind::BrowserUnavailable)));
     let fallback = Scripted::new(Ok((403, challenge())));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback, "chrome");
+    let ladder = BrowserLadder::new(primary, "lightpanda", fallback, "chrome");
     let page = ladder.fetch("https://example.com/x", false).await.unwrap();
     assert!(!page.success(), "a refusal must never look like a success");
     assert!(fallback_note(&page).is_some());
@@ -739,14 +702,16 @@ async fn a_challenged_fallback_page_is_not_a_success() {
 async fn when_every_engine_fails_the_typed_error_names_both() {
     let primary = Scripted::new(Err(failure(FetchErrorKind::BrowserUnavailable)));
     let fallback = Scripted::new(Err(failure(FetchErrorKind::Browser)));
-    let ladder = BrowserLadder::with_fallback(primary, "obscura", fallback, "chrome");
+    let ladder = BrowserLadder::new(primary, "lightpanda", fallback, "chrome");
     let error = ladder
         .fetch("https://example.com/y", false)
         .await
         .unwrap_err();
     assert_eq!(error.kind, FetchErrorKind::Browser);
     assert!(
-        error.message.contains("chrome after obscura unavailable"),
+        error
+            .message
+            .contains("chrome after lightpanda unavailable"),
         "{}",
         error.message
     );
@@ -765,23 +730,8 @@ fn a_fallback_note_round_trips_through_the_protocol_field() {
     assert_eq!(FallbackReason::Blocked.label(), "blocked");
 }
 
-/// The MCP executor owns its browser and applies the same policy through
-/// these two functions; they must agree with the ladder's own decisions.
 #[test]
-fn session_owners_share_the_ladder_policy() {
-    // A bare refusal is not Cloudflare: it stays on the primary (D-041).
-    assert_eq!(
-        ladder_page_reason(403, b"<html><body><p>refused</p></body></html>"),
-        None
-    );
-    assert_eq!(
-        ladder_page_reason(200, &challenge()),
-        Some(FallbackReason::Blocked)
-    );
-    assert_eq!(ladder_page_reason(200, &shell()), None);
-    assert_eq!(ladder_page_reason(200, &article()), None);
-    // JSON is never judged by length, so it never escalates on thinness.
-    assert_eq!(ladder_page_reason(200, br#"{"total":0}"#), None);
+fn the_page_that_got_further_is_kept() {
     let prose = article();
     let interstitial = challenge();
     assert!(ladder_page_improves(
@@ -829,11 +779,11 @@ async fn cloudflare_blocked_primary_error_falls_back_via_fetch_cloudflare() {
         plain: Arc::new(Mutex::new(0)),
         cloudflare: Arc::new(Mutex::new(0)),
     });
-    let ladder = BrowserLadder::with_fallback(primary.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary.clone(), "lightpanda", chrome.clone(), "chrome");
     let page = ladder
         .fetch("https://stackoverflow.com/questions/1", false)
         .await
-        .expect("Cloudflare drop on Obscura must fall back to Chrome");
+        .expect("Cloudflare drop on Lightpanda must fall back to Chrome");
     assert!(page.success());
     assert_eq!(*primary.calls.lock().await, 1);
     assert_eq!(
@@ -861,7 +811,7 @@ async fn non_bypassable_waf_error_does_not_fall_back_to_chrome() {
         plain: Arc::new(Mutex::new(0)),
         cloudflare: Arc::new(Mutex::new(0)),
     });
-    let ladder = BrowserLadder::with_fallback(primary.clone(), "obscura", chrome.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary.clone(), "lightpanda", chrome.clone(), "chrome");
     let error = ladder
         .fetch("https://example.com/protected", false)
         .await
@@ -880,8 +830,7 @@ async fn browser_ladder_escalates_on_zero_width_empty_page() {
             .to_vec();
     let primary = Scripted::new(Ok((200, zw)));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder =
-        BrowserLadder::with_fallback(primary.clone(), "obscura", fallback.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary.clone(), "lightpanda", fallback.clone(), "chrome");
     let page = ladder.fetch("https://example.com/zw", false).await.unwrap();
     assert!(page.success());
     let note = fallback_note(&page).expect("zero-width page must escalate to chrome");
@@ -897,8 +846,7 @@ async fn browser_ladder_escalates_on_render_failed_page_and_error() {
         .to_vec();
     let primary = Scripted::new(Ok((200, err_page)));
     let fallback = Scripted::new(Ok((200, article())));
-    let ladder =
-        BrowserLadder::with_fallback(primary.clone(), "obscura", fallback.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary.clone(), "lightpanda", fallback.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/err", false)
         .await
@@ -912,8 +860,7 @@ async fn browser_ladder_escalates_on_render_failed_page_and_error() {
     // Also escalate when primary returns `Err(FetchErrorKind::RenderFailed)` directly.
     let primary_err = Scripted::new(Err(failure(FetchErrorKind::RenderFailed)));
     let fallback_ok = Scripted::new(Ok((200, article())));
-    let ladder =
-        BrowserLadder::with_fallback(primary_err, "obscura", fallback_ok.clone(), "chrome");
+    let ladder = BrowserLadder::new(primary_err, "lightpanda", fallback_ok.clone(), "chrome");
     let page = ladder
         .fetch("https://example.com/exc", false)
         .await
