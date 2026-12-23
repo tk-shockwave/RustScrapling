@@ -6,7 +6,7 @@
 
 - 実行ジョブ: `linux`（`cargo test --workspace --lib --tests`）、`chrome-e2e`、`chrome-matrix`（実 Chrome のみ）。`T*` は `linux` ジョブ。
 - ブラウザ: `T02`・`T04`・`T05`・`T06` は CI ランナーの Chrome（`RUSTSCRAPLING_CHROME_PATH`）に CDP 接続する。未設定の環境では同じ呼び出しを**型付きエラー**で検証する（テストは緑のまま）。
-- 同時実行: `T07` が 8 クライアント × 4 操作を 1 daemon に並列投入し、結果の取り違え・デッドロック・FD 増加が無いことを検査する。件数・所要時間・エラー 0 はテストが実 stderr に書くため CI ログに残る。
+- 同時実行: `T07` が 8 クライアント × 4 操作を 1 daemon に 2 周並列投入し、結果の取り違え・デッドロック・FD 増加が無いことを検査する。件数・所要時間・エラー 0 はテストが実 stderr に書くため CI ログに残る。
 - 直近の緑: workflow run `46176436926`（SHA `671c99e`、Ubuntu 24.04、全ジョブ success）。同ログの `g02_matrix` は 7 passed、`[G-02 concurrency] clients=8 operations=32 errors=0 elapsed=3.13s daemon_requests=16 fds=Some(13)->Some(13)`。
 - 最終コミット（本表のみ更新）SHA `655fc4a` も run `46177488730` で全ジョブ success（`linux` ジョブは `crates/rustscrapling-daemon/tests/local_e2e.rs` の既知の単発フレーク 1 件のため再実行）。同ログの同時実行行は `clients=8 operations=32 errors=0 elapsed=3.05s daemon_requests=16 fds=Some(13)->Some(13)`。
 
@@ -161,11 +161,11 @@
 
 | 項目 | 内容 | 判定 |
 | --- | --- | --- |
-| クライアント数 | 8 スレッド × 4 操作（`get`・`session request`・`session tool make_request`・`auto`）= 32 プロセス | T07 |
+| クライアント数 | 8 スレッド × 4 操作（`get`・`session request`・`session tool make_request`・`auto`）× 2 周 = 64 プロセス | T07 |
 | 取り違え | 各クライアントは自分だけの URL パスを要求し、応答本文にそのパスが含まれることを要求する | T07 |
 | デッドロック | 全呼び出しに 180 秒の上限。全体の所要時間も 180 秒未満を要求 | T07 |
-| リソースリーク | daemon の `/proc/<pid>/fd` 数がクライアント数以上に増えないこと、`daemon status` のリクエスト数が期待以上であること | T07 |
-| ログ | `[G-02 concurrency] clients=8 operations=32 errors=0 elapsed=… daemon_requests=… fds=…->…` を実 stderr へ出力（libtest の取り込みを回避） | T07 の CI ログ |
+| リソースリーク | daemon の `/proc/<pid>/fd` 数が、2 周目にクライアント数以上増えないこと（1 周目はブラウザの起動分が増える）、`daemon status` のリクエスト数が期待以上であること | T07 |
+| ログ | `[G-02 concurrency] clients=8 operations=64 errors=0 elapsed=… daemon_requests=… fds=…->…` を実 stderr へ出力（libtest の取り込みを回避） | T07 の CI ログ |
 | 単発 API の単一化・レート制御 | 同一 URL の同時要求が 1 回の上流要求に集約され、ホスト毎レート制御と 304 再検証が機能する | D01 |
 | MCP サーバー内のセッション共有 | 1 プロセス内で HTTP/browser セッションを跨いで再利用 | R01, O02 |
 

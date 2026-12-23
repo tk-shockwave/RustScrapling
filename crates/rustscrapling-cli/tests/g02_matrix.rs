@@ -1494,11 +1494,14 @@ fn mcp_http_serves_all_tools_and_rejects_bad_auth() {
 }
 
 /// Eight clients in parallel against one daemon: no crosstalk, no deadlock and
-/// no descriptor growth. The counters are written to the real stderr so the
-/// concurrency evidence stays in the CI log (libtest swallows `println!`).
+/// no descriptor growth. The first round starts the daemon's browsers, which
+/// stay open for later requests, so growth is counted over the second. The
+/// counters are written to the real stderr so the concurrency evidence stays
+/// in the CI log (libtest swallows `println!`).
 #[test]
 fn concurrent_clients_share_one_daemon_without_crosstalk() {
     const CLIENTS: usize = 8;
+    const ROUNDS: usize = 2;
     let origin = Origin::new();
     let root = temp_root("concurrent");
     let state = root.join("private").join("daemon.json");
@@ -1513,61 +1516,65 @@ fn concurrent_clients_share_one_daemon_without_crosstalk() {
     let status = daemon_status(&state);
     let pid = status["daemon"]["status"]["pid"].as_u64().unwrap_or(0);
     let before = status["daemon"]["status"]["requests"].as_u64().unwrap_or(0);
-    let fds_before = open_fd_count(pid);
     let started = Instant::now();
 
-    let mut threads = Vec::new();
-    for index in 0..CLIENTS {
-        let state = state.clone();
-        let addr = origin.addr.clone();
-        let shared = shared.clone();
-        threads.push(std::thread::spawn(move || {
-            let marker = format!("/unique/plain-{index}");
-            let url = format!("http://{addr}{marker}");
-            let fetched = json_ok(&run_cli(&["auto", "--tier", "http", &url], &state));
-            assert_eq!(fetched["status"], 200);
-            let text = text_of(&fetched["content"]["text"]);
-            assert!(text.contains(&marker), "plain {index}: {fetched}");
+    let mut fds_before = None;
+    for round in 0..ROUNDS {
+        fds_before = open_fd_count(pid);
+        let mut threads = Vec::new();
+        for index in 0..CLIENTS {
+            let state = state.clone();
+            let addr = origin.addr.clone();
+            let shared = shared.clone();
+            threads.push(std::thread::spawn(move || {
+                let marker = format!("/unique/plain-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let fetched = json_ok(&run_cli(&["auto", "--tier", "http", &url], &state));
+                assert_eq!(fetched["status"], 200);
+                let text = text_of(&fetched["content"]["text"]);
+                assert!(text.contains(&marker), "plain {index}: {fetched}");
 
-            let marker = format!("/unique/session-{index}");
-            let url = format!("http://{addr}{marker}");
-            let sessioned = run_cli(&["daemon", "session", "request", &shared, &url], &state);
-            let sessioned = json_ok(&sessioned);
-            assert_eq!(sessioned["result"]["status"], 200);
-            let text = text_of(&sessioned["result"]["content"][0]);
-            assert!(text.contains(&marker), "session {index}: {sessioned}");
+                let marker = format!("/unique/session-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let sessioned = run_cli(&["daemon", "session", "request", &shared, &url], &state);
+                let sessioned = json_ok(&sessioned);
+                assert_eq!(sessioned["result"]["status"], 200);
+                let text = text_of(&sessioned["result"]["content"][0]);
+                assert!(text.contains(&marker), "session {index}: {sessioned}");
 
-            let marker = format!("/unique/tool-{index}");
-            let url = format!("http://{addr}{marker}");
-            let arguments = json!({"url": url, "extraction_type": "text"});
-            let arguments = arguments.to_string();
-            let tool = json_ok(&run_tool(&state, "make_request", &arguments));
-            assert_eq!(tool["result"]["status"], 200);
-            let text = text_of(&tool["result"]["content"][0]);
-            assert!(text.contains(&marker), "tool {index}: {tool}");
+                let marker = format!("/unique/tool-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let arguments = json!({"url": url, "extraction_type": "text"});
+                let arguments = arguments.to_string();
+                let tool = json_ok(&run_tool(&state, "make_request", &arguments));
+                assert_eq!(tool["result"]["status"], 200);
+                let text = text_of(&tool["result"]["content"][0]);
+                assert!(text.contains(&marker), "tool {index}: {tool}");
 
-            let marker = format!("/unique/tier-{index}");
-            let url = format!("http://{addr}{marker}");
-            let auto = json_ok(&run_cli(&["auto", &url], &state));
-            assert_eq!(auto["status"], 200);
-            let text = text_of(&auto["content"]["text"]);
-            assert!(text.contains(&marker), "auto {index}: {auto}");
-        }));
-    }
-    for thread in threads {
-        thread.join().expect("a concurrent client panicked");
+                let marker = format!("/unique/tier-{round}-{index}");
+                let url = format!("http://{addr}{marker}");
+                let auto = json_ok(&run_cli(&["auto", &url], &state));
+                assert_eq!(auto["status"], 200);
+                let text = text_of(&auto["content"]["text"]);
+                assert!(text.contains(&marker), "auto {index}: {auto}");
+            }));
+        }
+        for thread in threads {
+            thread.join().expect("a concurrent client panicked");
+        }
     }
     let elapsed = started.elapsed();
 
     let status = daemon_status(&state);
     let requests = status["daemon"]["status"]["requests"].as_u64().unwrap_or(0);
     let fds_after = open_fd_count(pid);
-    let operations = CLIENTS * 4;
-    let expected = before + (CLIENTS * 2) as u64;
+    let operations = ROUNDS * CLIENTS * 4;
+    let expected = before + (ROUNDS * CLIENTS * 2) as u64;
     assert!(requests >= expected, "{requests} requests after {before}");
     if let (Some(before), Some(after)) = (fds_before, fds_after) {
+        // One leaked descriptor per client would already reach this.
         let limit = before + CLIENTS;
-        assert!(after <= limit, "descriptor growth: {before} -> {after}");
+        assert!(after < limit, "descriptor growth: {before} -> {after}");
     }
     assert!(elapsed < Duration::from_secs(180), "took {elapsed:?}");
     let mut log = std::io::stderr();
