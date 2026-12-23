@@ -20,7 +20,7 @@
 ## 配備
 
 - リサーチスタック（`iiinno/research-stack`）の取得は RustScrapling が受け持ちます。常駐サービスは置かず、必要なときにコマンドを直接呼びます。
-- 実行ファイルは `~/services/research-stack/bin/rustscrapling` です。版と戻し方は同じ場所の `rustscrapling.VERSION` に書きます。いまの版は `main` の `fb6439a` です（2026-12-23）。
+- 実行ファイルは `~/services/research-stack/bin/rustscrapling` です。版と戻し方は同じ場所の `rustscrapling.VERSION` に書きます。いまの版は `main` の `c620a81` です（2026-12-23）。
 
 ## 測定
 
