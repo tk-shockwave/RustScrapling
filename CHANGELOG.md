@@ -43,6 +43,8 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 - With Lightpanda, a page whose text is ready no longer waits as long for slow images or scripts that hold back its `load` event.
 
 ### Fixed
+- `rustscrapling install chrome` finishes on Windows. It ran the new Chrome
+  with `--version`, which opens a window there and never returns.
 - `auto` without a daemon now goes on to the headed browser when headless Chrome is refused by a WAF, as the daemon already did. Before, a site such as `https://www.nytimes.com/` failed although the headed browser was served (#541).
 - A daemon browser still busy with a page an earlier fetch gave up on is
   replaced before the next request, which used to time out (#487, D-067).

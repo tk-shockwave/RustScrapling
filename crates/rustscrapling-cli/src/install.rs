@@ -6,8 +6,8 @@
 //! manager and usually root). This command only writes into a per-user
 //! directory: it downloads the Chrome for Testing archive over verified TLS,
 //! checks its SHA-256 against a pinned manifest (or a user-supplied digest),
-//! extracts it through a staging directory, smoke-runs `--version` and records
-//! the result in `current.json`. It never installs system packages; missing
+//! extracts it through a staging directory, smoke-runs `--version` (except on
+//! Windows) and records the result in `current.json`. It never installs system packages; missing
 //! shared libraries are reported with a hint instead. Every failure removes
 //! the partial download and staging directory.
 
@@ -785,7 +785,8 @@ struct Installed {
     sha256: String,
     files: u64,
     missing_libraries: Vec<String>,
-    /// `--version` output; empty when the build cannot run on this host.
+    /// `--version` output; empty on Windows and when the build cannot run on
+    /// this host.
     reported_version: String,
 }
 
@@ -862,7 +863,9 @@ async fn install_through(
     }
     std::fs::rename(staging, &target.directory).map_err(io_failure)?;
     let missing_libraries = missing_libraries(&target.executable);
-    let runs_here = host_platform() == Some(target.platform.as_str());
+    // Chrome on Windows does not print its version: `--version` opens a browser
+    // window and the process stays.
+    let runs_here = !cfg!(windows) && host_platform() == Some(target.platform.as_str());
     let reported_version = if runs_here && missing_libraries.is_empty() {
         reported_version(&target.executable)
     } else {
