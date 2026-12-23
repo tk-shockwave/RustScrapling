@@ -160,6 +160,7 @@ pub fn run(args: DaemonArgs) -> Result<(), String> {
                 .map_err(|e| typed_error(&e))?
                 .ok_or_else(not_running)?;
             client.stop().await.map_err(|e| typed_error(&e))?;
+            wait_until_removed(&cfg.state_file).await;
             println!("{}", json!({"schema_version":1,"daemon":{"stopping":true}}));
             Ok(())
         }),
@@ -174,6 +175,18 @@ fn start_refusal(err: &DaemonError) -> String {
         "stale_state" => json!({"schema_version":1,"error":{"kind":"stale_state","message":"An inactive daemon state file exists","hint":"Inspect it before moving or deleting it"}}).to_string(),
         _ => typed_error(err),
     }
+}
+
+/// The daemon answers `stop` before it removes its state file, and `start`
+/// refuses to replace the file of a process that is still running. Waiting here
+/// lets `daemon start` follow `daemon stop` directly.
+async fn wait_until_removed(state_file: &std::path::Path) {
+    let gone = async {
+        while state_file.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), gone).await;
 }
 
 fn not_running() -> String {
