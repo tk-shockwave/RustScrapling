@@ -5,6 +5,10 @@ decisions), then `docs/STATUS.md` (the release, the deployment and the
 measured results). `docs/README.md` lists every other document and says when
 to update it.
 
+- **Improvements run in the loop** described in `loop/README.md`: Plan, Do,
+  Check and Act are four separate top-level sessions that share only the
+  records in `loop/cycles/`. If you were started for the loop, run
+  `python3 loop/loop.py next` in a fresh clone and follow what it prints.
 - **Search before you ask.** Before asking the owner to decide something, or
   proposing it, search `docs/DECISIONS.md`, `docs/PRINCIPLES.md` and the
   closed issues for the subject. Do not reopen a settled question.

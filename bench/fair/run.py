@@ -7,6 +7,7 @@
 - 判定は verdict.py の 8 値 (ok/captcha/consent/block/throttle/empty/error/timeout)。経路の失敗は error_route 列。
 - ピーク RSS (プロセスツリーの RSS 合計の最大値) と CPU 時間 (wait4 の rusage) を測る。
 - 本文は記録しない。失敗した試行の本文の先頭 400 文字だけ、コミットしない failures ファイルに残す。
+  --texts を付けると、全試行の本文を指定したフォルダに置く(判定と中身が合うかを人が読むため)。
 
 使い方は bench/fair/README.md。venv の python (psutil 入り) で実行する。
 """
@@ -182,7 +183,7 @@ def base_env(venv: Path, tool: dict, tmp: str) -> dict:
     env["PLAYWRIGHT_BROWSERS_PATH"] = str(venv / "browsers")
     env["XDG_CACHE_HOME"] = str(venv / "cache")
     if tool.get("rs"):
-        env["RUSTSCRAPLING_BIN"] = RS_BIN
+        env["RUSTSCRAPLING_BIN"] = tool.get("bin", RS_BIN)
         env["RUSTSCRAPLING_CHROME_PATH"] = RS_CHROME
     if tool.get("crawl4ai"):
         env["CRAWL4_AI_BASE_DIRECTORY"] = tmp
@@ -344,11 +345,21 @@ def main(argv=None):
     ap.add_argument("--venv", default=os.environ.get("BENCH_VENV", str(DEFAULT_VENV)))
     ap.add_argument("--out", default=None, help="JSON Lines の出力先 (既定: bench/results/public/)")
     ap.add_argument("--failures-dir", default=str(REPO / "bench" / "results" / "failures"))
+    ap.add_argument("--ab", nargs=2, metavar=("BASE", "HEAD"),
+                    help="RustScrapling の 2 つのバイナリを rs_base と rs_head として交互に測る (--tools は使わない)")
+    ap.add_argument("--texts", default=None, help="全試行の本文を置くフォルダ (リポジトリの外を指定する)")
     ap.add_argument("--network-note", default="", help="回線の種類などを手で書く (IP アドレスは書かない)")
     ap.add_argument("--list", action="store_true", help="実行計画だけ表示して終わる")
     args = ap.parse_args(argv)
 
     venv = Path(args.venv)
+    if args.ab:
+        for name, binary in zip(("rs_base", "rs_head"), args.ab):
+            binary = os.path.abspath(binary)
+            if not os.access(binary, os.X_OK):
+                ap.error(f"実行できない: {binary}")
+            TOOLS[name] = {**TOOLS["rustscrapling_cold"], "bin": binary, "desc": binary}
+        args.tools = "rs_base,rs_head"
     tools = [t for t in args.tools.split(",") if t]
     for t in tools:
         if t not in TOOLS:
@@ -375,7 +386,13 @@ def main(argv=None):
     meta["urls_count"] = len(entries)
     meta["venv"] = "bench-venv"
     meta_path = out.with_suffix(".meta.json")
-    py = str(venv / "bin" / "python")
+    if args.ab:
+        meta["ab"] = {name: {"sha256": sha256_file(TOOLS[name]["bin"])} for name in tools}
+    texts = Path(args.texts) if args.texts else None
+    if texts:
+        texts.mkdir(parents=True, exist_ok=True)
+    # RustScrapling の adapter は標準ライブラリだけで動くので、venv がなくても測れる。
+    py = str(venv / "bin" / "python") if (venv / "bin" / "python").exists() else sys.executable
 
     daemons: dict[str, Daemon] = {}
     warm_daemons_meta: dict[str, dict] = {}
@@ -452,6 +469,9 @@ def main(argv=None):
                         }
                         fo.write(json.dumps(row, ensure_ascii=False) + "\n")
                         fo.flush()
+                        if texts:
+                            (texts / f'{e["id"]}-{trial}-{name}-{d["verdict"]}.txt').write_text(
+                                (res or {}).get("text") or "", encoding="utf-8")
                         if d["verdict"] != "ok":
                             ff.write(json.dumps({"seq": seq, "tool": name, "url_id": e["id"], "verdict": d["verdict"],
                                                  "text_head": ((res or {}).get("text") or "")[:400],

@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 RECORDS = ("docs/archive/", "docs/DECISIONS.md", "CHANGELOG.md", "bench/results/", "fixtures/")
 LINK = re.compile(r"""(?:\]\(|(?:href|src|srcset)=")([^)"#?\s]+)""")
 CODE_PATH = re.compile(
-    r"`((?:docs|scripts|bench|crates|extensions|tests|fixtures|licenses|\.github)/[\w./-]+)`")
+    r"`((?:docs|scripts|loop|bench|crates|extensions|tests|fixtures|licenses|\.github)/[\w./-]+)`")
 
 COMMAND = re.compile(r"\b(?:rustscrapling|rscr) ([a-z][a-z-]*)")
 

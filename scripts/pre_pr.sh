@@ -45,6 +45,7 @@ no_conflict_markers() { ! git grep -nE '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock'; }
 step "マージの衝突の印がない" no_conflict_markers
 step "スクリプトの Python 試験" python3 -m unittest discover -s tests
 step "文書と実物の一致" python3 scripts/check_docs.py
+step "開発ループの記録" python3 loop/loop.py check
 
 if [ "$cargo" = 1 ]; then
   step "rustfmt" scripts/cargo-safe fmt --all -- --check
