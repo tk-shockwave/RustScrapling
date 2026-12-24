@@ -1,5 +1,5 @@
 //! Differential test against the pinned upstream `css_to_xpath`
-//! (`oracle/css_to_xpath_oracle.py`).
+//! recorded output.
 //!
 //! `fixtures/oracle/css_to_xpath/expected.json` records, for every selector in
 //! the oracle's corpus, the XPath the pinned `scrapling.core.translator`

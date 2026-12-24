@@ -1,6 +1,6 @@
 //! Shared runner for the G-06 random adaptive cases.
 //!
-//! A case payload (written by `oracle/gen_adaptive_random.py`) holds two
+//! A case payload holds two
 //! rendered pages, the CSS selector of the element saved on page A and the
 //! `percentages` / `find_similar` options. The runner produces exactly the
 //! observations the upstream oracle records for the same payload: the

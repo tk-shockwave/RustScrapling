@@ -1,6 +1,6 @@
 //! Differential test: Rust ARIA snapshots versus snapshots produced by the
 //! pinned Scrapling v0.5 MCP server on the same HTML fixtures
-//! (`oracle/aria_snapshot_oracle.py`, boxes disabled). Also checks that
+//! (boxes disabled). Also checks that
 //! snapshot refs are usable `aria-ref=` action and screenshot targets.
 //!
 //! Opt in with `RUSTSCRAPLING_CHROME_FOR_TESTING` and `--ignored`.

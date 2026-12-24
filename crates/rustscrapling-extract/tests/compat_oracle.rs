@@ -1,5 +1,5 @@
 //! Differential test against pinned upstream `Convertor._extract_content`
-//! (`oracle/convertor_oracle.py`). HTML, text and Markdown chunks must match
+//! outputs recorded in fixtures/oracle/convertor. HTML, text and Markdown chunks must match
 //! exactly (modulo C0 control characters, see below).
 use rustscrapling_extract::compat::{convert_content, ContentFormat};
 use serde_json::Value;

@@ -36,7 +36,7 @@
 
 ## これで何ができるか（用途別ガイド）
 
-**RustScrapling**（`rustscrapling`、短い別名 `rscr`）は、人間と AI エージェントの両方のために作った Rust 製の単一バイナリ取得・抽出・リサーチエンジンです。[Scrapling](https://github.com/D4Vinci/Scrapling) v0.5（`95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0`）を再実装しており、**迷ったらまず `rscr auto <URL> --md` または `rscr research "<クエリ>" --md`** を使います。
+**RustScrapling**（`rustscrapling`、短い別名 `rscr`）は、人間と AI エージェントの両方のために作った Rust 製の単一バイナリ取得・抽出・リサーチエンジンです。[Scrapling](https://github.com/D4Vinci/Scrapling) v0.5 の作り直しから始まり、いまは**取得率・速さ・軽さ**の 3 つで評価しています。**迷ったらまず `rscr auto <URL> --md` または `rscr research "<クエリ>" --md`** を使います。
 
 | やりたいこと | コマンド（`rscr` でも同一動作） | 動き |
 |---|---|---|
@@ -50,7 +50,7 @@
 | サイトを安全に巡回・中断再開する | `rustscrapling crawl crawl.toml --out pages.jsonl` | 上限付き TOML 設定で逐次 NDJSON 出力、WARC 保存＋`crawl replay` 対応 |
 | AI エージェント / MCP クライアントから使う | `rustscrapling mcp` / `rscr skills get --compact` | MCP 2026-07-28 サーバ起動、または 960 B の版一致 `SKILL.md` を出力 |
 
-本家の Python 版はテストの比較対象としてだけ使い、製品のコードは Rust です。未実装のオプションやブロック・空ページは成功を装わず、**型付きの JSON エラー**を返します。設計原則は [docs/PRINCIPLES.md](PRINCIPLES.md)、現在の状態は [docs/STATUS.md](STATUS.md)、文書の一覧は [docs/README.md](README.md) にあります。
+未実装のオプションやブロック・空ページは成功を装わず、**型付きの JSON エラー**を返します。設計原則は [docs/PRINCIPLES.md](PRINCIPLES.md)、現在の状態は [docs/STATUS.md](STATUS.md)、文書の一覧は [docs/README.md](README.md) にあります。
 
 ### 実行例と実際の出力抜粋
 
@@ -87,10 +87,10 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 - **HTTP → ブラウザ → Headed の自動繰り上げ。** `rustscrapling auto` は HTTP から始め、本文が薄いときやブロックされたときに上の段へ上がります。
 - **AI エージェント前提の既定値。** 標準出力は既定でバージョン付き JSON、エラーは標準エラーに型付き JSON、`--out FILE` の極小レシート、`--max-chars N` の文字数上限、不可視テキストの自動サニタイズ、版一致 `SKILL.md` を出す `skills get` を備えています。
 - **daemon がホストごとの段を学習する。** daemon はホストごとに通った段を覚え、再起動直後と 10 分ごとに HTTP から試し直します（D-050）。`rustscrapling daemon learning` でドメイン単位の統計（URL・本文なし）を書き出し・読み込みできます。
-- **MCP サーバ。** `rustscrapling mcp` は、本家の `tools/list` と同じ 16 ツールのカタログを stdio または streamable HTTP で提供します。
+- **MCP サーバ。** `rustscrapling mcp` は、16 のツールを stdio または streamable HTTP で提供します。
 - **playbook、調整プロファイル、proxy 切り替え（`extensions/limitbreak/`）。** ドメイン別 playbook（`preferred_tier`・ヘッダ・`wait_selector`・`extract_selectors`・`alternates`）を常に照合します。`--profile low-load|reliability|research` や `RUSTSCRAPLING_PROXIES` / `RUSTSCRAPLING_STICKY_PROXIES` は `$XDG_STATE_HOME/limitbreak/`（`0600`）に状態を保存し、`fetch`・`auto`・`daemon`・`mcp`・`crawl`・`research` で共通に効きます（D-060, D-062）。
 - **オプトインの LimitBreak モード。** robots.txt を無視する `speed` プロファイルと、チャレンジ検出時だけ外部解決手段を呼ぶ challenge hook のみ `--limitbreak`（または `RUSTSCRAPLING_LIMITBREAK=1`）配下に置いています（D-062）。
-- **互換の範囲。** 本家の 7 項目は意図して未対応です（IPython ベースの shell 内部や Scrapy 連携など）。理由は [docs/compat/EVIDENCE.md](compat/EVIDENCE.md)、挙動の違いは [docs/COMPAT.md](COMPAT.md) にあります。ボット対策を越えられるかはサイト次第で、保証はしません。
+- **本家との互換は約束しない。** Scrapling v0.5 の API に合わせることは目標から外しました（D-075）。それまでに記録した違いは [archive/COMPAT_V05.md](archive/COMPAT_V05.md) にあります。ボット対策を越えられるかはサイト次第で、保証はしません。
 
 ## 導入
 
@@ -156,7 +156,7 @@ rustscrapling auto https://example.com --format md
 # 保存した HTML から選択
 rustscrapling select page.html --css 'article h1::text' --format text
 
-# 本家の `scrapling extract get` に相当
+# ページをファイルへ保存
 rustscrapling extract get https://example.com page.md
 ```
 
@@ -169,7 +169,7 @@ rustscrapling extract get https://example.com page.md
 | 分類 | コマンド |
 |---|---|
 | 取得・調査 | `auto`（推奨。HTTP から始め、必要なときだけブラウザへ上げる。`--tier auto\|http\|browser\|stealth`、`--method GET\|POST\|PUT\|DELETE`）、`research`（検索、並列取得、引用付きの Markdown/JSONL）、`crawl`（上限付きの TOML 仕様、`crawl map`、`crawl replay`）、`source`（`x`、`reddit`、`social`、`media`、`images`、`official`） |
-| 抽出・選択 | `select`（CSS/XPath、`select similar`、`select relocate`、`select selector-gen`）、`extract`（本家と同じ引数でファイルへ保存）、`playbook`（`distill`、`adapter`、`list`、`run`） |
+| 抽出・選択 | `select`（CSS/XPath、`select similar`、`select relocate`、`select selector-gen`）、`extract`（ファイルへ保存）、`playbook`（`distill`、`adapter`、`list`、`run`） |
 | 認証・daemon | `auth`（ログイン用プロファイル、`auth handoff`、ドメインの許可、`auth vault`）、`daemon`（`start`、`stop`、`status`、`session`、`network`、`learning`） |
 | AI・準備・診断 | `mcp`（16 ツール、標準入出力または `--http`）、`skills`（版の一致した `SKILL.md` を出力）、`install`（Chrome for Testing、SHA-256 検証付き）、`doctor`（`--bench`、`--compare`、`persona`）、`shell`（対話コンソール） |
 

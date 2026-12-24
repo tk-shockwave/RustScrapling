@@ -13,7 +13,6 @@ GOOD = {
     ".gitignore": "out/\n",
     "docs/README.md": "[状態](STATUS.md) `scripts/run.py` `rustscrapling auto <URL>`",
     "docs/STATUS.md": "`bench/out/` に書き出す。[外部](https://example.com/x.md)",
-    "docs/compat/README.md": "",
     "docs/archive/OLD.md": "oldtool と [なくなった文書](GONE.md) と `rustscrapling gone`",
     "docs/retired.toml": '[[retired]]\npattern = "oldtool"\ndecision = "D-1"\nallow = ["src/read.rs"]\n',
     "scripts/run.py": "",

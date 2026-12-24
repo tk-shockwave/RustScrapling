@@ -86,8 +86,7 @@ IndexedDB are not represented. `BrowserPage::screenshot()` captures the viewport
 page as base64 PNG/JPEG via `Page.captureScreenshot`, bounded to 32 MP for
 full pages and 8 MiB encoded output. Neither method enables Runtime.
 
-`docs/STEALTH.md` lists what is done at each detection point, and
-`docs/COMPAT.md` the differences from upstream.
+`docs/STEALTH.md` lists what is done at each detection point.
 
 ## Verification
 

@@ -3,7 +3,6 @@
 .git
 target
 _workspace
-oracle/scrapling-src
 docs/archive/stage0-trials
 bench/results
 **/*.warc

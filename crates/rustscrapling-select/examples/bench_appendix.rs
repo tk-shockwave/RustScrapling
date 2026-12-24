@@ -1,5 +1,5 @@
 //! Appendix-A benchmark for RustScrapling stage 1 targets.
-//! Same synthetic page as oracle/bench_appendix_a.py (2000 products).
+//! Synthetic page with 2000 products.
 //! Prints best-of-5 timings like the oracle script.
 
 use rustscrapling_dom::html5_backend::{parse_html as parse_html5, Html5Options};

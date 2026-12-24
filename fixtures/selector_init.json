@@ -1,5 +1,5 @@
 {
- "generator": "oracle/gen_selector_init.py",
+ "generator": "removed in D-075",
  "upstream": "95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0",
  "lxml_version": "6.2.0",
  "libxml2_version": "2.14.6",

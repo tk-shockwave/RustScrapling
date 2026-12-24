@@ -21,3 +21,8 @@ allow = [
 pattern = "(?<![/\\w])Plan\\.md"
 decision = "docs/archive/PLAN_V5.md"
 allow = []
+
+[[retired]]
+pattern = "docs/compat/|audit_parity|check_evidence|inventory_upstream|parity-generated|\\boracle/[a-z_0-9]+\\.py"
+decision = "D-075"
+allow = []

@@ -24,14 +24,14 @@ Python の環境とブラウザはすべて `_workspace/bench-venv` に閉じま
 V=/home/inouemasaki/プロジェクト/rustscrapling/_workspace/bench-venv
 uv venv --python 3.12 $V
 UV_CACHE_DIR=$V/uv-cache uv pip install --python $V/bin/python \
-  -e oracle/scrapling-src'[all]' curl_cffi playwright camoufox crawl4ai psutil
+  'scrapling[all] @ git+https://github.com/D4Vinci/Scrapling@95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0' curl_cffi playwright camoufox crawl4ai psutil
 export PLAYWRIGHT_BROWSERS_PATH=$V/browsers XDG_CACHE_HOME=$V/cache
 $V/bin/playwright install chromium     # 素の Playwright 用
 $V/bin/patchright install chromium     # 本家 StealthyFetcher 用
 $V/bin/camoufox fetch                  # Camoufox 用
 ```
 
-本家は `oracle/scrapling-src`(コミット `95cf9019`)から editable で入れます。
+本家はコミット `95cf9019` に固定して入れます。
 RustScrapling は配備済みのバイナリを読むだけで使います(ビルドしません)。
 
 | 環境変数 | 既定 |

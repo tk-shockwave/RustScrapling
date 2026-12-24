@@ -783,7 +783,7 @@ fn without_control_characters(text: &str) -> String {
 fn markdown_matches_the_recorded_upstream_convertor() {
     // `Response.markdown(css, main_content_only=True)` is the same pipeline as
     // `Convertor._extract_content(markdown, css, True)`, whose chunks were
-    // recorded from the pinned upstream (`oracle/convertor_oracle.py`).
+    // recorded from the pinned upstream.
     let root = repository_root();
     let expected = fixture_json("oracle/convertor/expected.json");
     let mut failures = Vec::new();

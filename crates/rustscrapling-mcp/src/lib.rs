@@ -40,8 +40,7 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[ProtocolVersion] = ProtocolVersion::KNO
 
 /// Fill in any missing MCP `ToolAnnotations` hints (`readOnlyHint`,
 /// `destructiveHint`, `idempotentHint`, `openWorldHint`) for the 16 pinned
-/// upstream tools without altering `tools.json` (preserving 100% upstream
-/// schema parity).
+/// upstream tools that `tools.json` leaves out.
 fn complete_tool_annotations(name: &str, annotations: &mut ToolAnnotations) {
     let (read_only, destructive, idempotent, open_world) = match name {
         "browser_open" | "open_request_session" | "close_session" => (false, false, false, true),
@@ -63,9 +62,9 @@ fn complete_tool_annotations(name: &str, annotations: &mut ToolAnnotations) {
     annotations.open_world_hint.get_or_insert(open_world);
 }
 
-/// Tool definitions: the pinned upstream server's live `tools/list` catalog
-/// (title, description, input/output JSON Schema and annotations), stored
-/// verbatim in `tools.json` and checked by `oracle/runtime_schema_oracle.py`.
+/// Tool definitions (title, description, input/output JSON Schema and
+/// annotations), stored in `tools.json`. They started as upstream Scrapling
+/// v0.5's `tools/list` catalog and no longer have to match it (D-075).
 pub fn tools() -> &'static [Tool] {
     static CATALOG: OnceLock<Vec<Tool>> = OnceLock::new();
     CATALOG.get_or_init(|| {

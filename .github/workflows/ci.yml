@@ -1,12 +1,12 @@
 name: RustScrapling verification
 
-# PR ごとには速い検査（互換監査、RustSec、linux）だけを走らせる。
+# PR ごとには速い検査（リポジトリの検査、RustSec、linux）だけを走らせる。
 # 重いジョブ（Chrome の E2E とマトリクス、リリースの組み立て）は、次の時だけ走る。
 #   - 統合 PR（ブランチ名 integrate/*）
 #   - full-ci ラベルの付いた PR（ラベルは push の時点で見るので、付けたら push し直す）
 #   - main への push
 #   - workflow_dispatch（例: gh workflow run ci.yml --ref <ブランチ>）
-# 文書だけの変更では Rust のジョブを飛ばす。docs/compat/** は互換監査が読むので飛ばさない。
+# 文書だけの変更では Rust のジョブを飛ばす。
 on:
   push:
     branches: [main]
@@ -45,10 +45,9 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             changed="$(git diff --name-only "$BASE_SHA"...HEAD)"
             printf '%s\n' "$changed"
-            # 変わったのが文書（docs/ と .md）だけなら Rust のジョブを飛ばす。docs/compat/** は互換監査が読むので飛ばさない。
+            # 変わったのが文書（docs/ と .md）だけなら Rust のジョブを飛ばす。
             if [ -n "$changed" ] && ! printf '%s\n' "$changed" \
-                | grep -vE '^docs/' | grep -vE '\.md$' | grep -q . \
-              && ! printf '%s\n' "$changed" | grep -qE '^docs/compat/'; then
+                | grep -vE '^docs/' | grep -vE '\.md$' | grep -q .; then
               rust=false
             fi
           fi
@@ -61,41 +60,24 @@ jobs:
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
 
-  upstream-parity:
-    name: Python v0.5 API and MCP parity snapshots
+  repository:
+    name: Repository checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
-      - name: Checkout RustScrapling
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Checkout exact upstream Scrapling v0.5 source
-        uses: actions/checkout@v4
-        with:
-          repository: D4Vinci/Scrapling
-          ref: 95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0
-          path: upstream-scrapling
-          persist-credentials: false
+          fetch-depth: 0
       - name: Reject leftover merge conflict markers
         run: |
           if git grep -nE '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock'; then
             echo "::error::merge conflict markers found"; exit 1
           fi
+      - name: Run the Python tests of the repository scripts
+        run: python3 -m unittest discover -s tests -v
       - name: Check that the documents match the repository
-        run: |
-          python3 -m unittest discover -s tests -p test_check_docs.py -v
-          python3 scripts/check_docs.py
-      - name: Run dependency-free source inventory regression tests
-        run: python3 -m unittest discover -s tests -p test_m0_inventory.py -v
-      - name: Ensure pinned upstream inventory is reproducible
-        run: python3 oracle/inventory_upstream.py --upstream upstream-scrapling --out docs/compat --check
-      - name: Check the block_ads domain list against the pinned upstream
-        run: python3 oracle/ad_domains_oracle.py --upstream upstream-scrapling
-      - name: Validate G-01 evidence links (tests exist, ids in inventory)
-        run: python3 oracle/check_evidence.py --check
-      - name: Verify Rust API and MCP static audit snapshots
-        run: python3 oracle/audit_parity.py --check
+        run: python3 scripts/check_docs.py
 
   supply-chain:
     name: RustSec advisory audit
@@ -175,7 +157,7 @@ jobs:
 
   chrome-e2e:
     name: Real Chrome E2E / localhost only
-    needs: [changes, upstream-parity, linux]
+    needs: [changes, repository, linux]
     if: needs.changes.outputs.heavy == 'true'
     # Kept separate from the mocked workspace tests (AGENTS.md / Plan 8.4 L4).
     # Uses the runner's preinstalled Chrome; it is not Chrome 155/156 and
@@ -209,7 +191,7 @@ jobs:
 
   chrome-matrix:
     name: Chrome for Testing 155/156 matrix (installed by rustscrapling install)
-    needs: [changes, upstream-parity, linux]
+    needs: [changes, repository, linux]
     if: needs.changes.outputs.heavy == 'true'
     # Plan G-03: same real-browser suites on pinned Chrome for Testing builds,
     # headless and headed (Xvfb), including long-lived session reuse.
@@ -249,7 +231,7 @@ jobs:
 
   release-smoke:
     name: Release binary smoke and checksums
-    needs: [changes, upstream-parity, linux]
+    needs: [changes, repository, linux]
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60

@@ -1,8 +1,7 @@
 //! Plan G-02: every public operation through the four front ends — CLI
 //! single-shot, CLI over the authenticated daemon IPC, MCP over stdio and MCP
 //! over streamable HTTP — as real separate processes against loopback-only
-//! fixtures. The operation x path table these tests fill is
-//! `docs/compat/G02_MATRIX.md`.
+//! fixtures.
 //!
 //! Browser cells use Chrome (`RUSTSCRAPLING_CHROME_PATH`, set by the CI `linux`
 //! job). Without it the same calls must still return typed errors, so
