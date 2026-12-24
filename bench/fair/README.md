@@ -63,6 +63,17 @@ python3 bench/fair/report.py --exclude-unverified bench/results/public/fair-*.js
 出力は `bench/results/public/fair-<日時>-<sha>.jsonl`(1 試行 1 行)と、同名の `.meta.json`(計測条件)です。
 失敗した試行の本文の先頭 400 文字だけを `bench/results/failures/` に残します。ここは `.gitignore` 対象で、コミットしません。
 
+### 2 つの版を比べる
+
+変更の前と後のバイナリを、同じ時間帯に交互に測ります。venv はいりません。
+
+```bash
+uv run --with psutil python bench/fair/run.py --ab <前のバイナリ> <後のバイナリ> \
+  --urls <URL の一覧> --iterations 3 --texts <リポジトリの外のフォルダ> --out <出力>.jsonl
+```
+
+`--texts` は全試行の本文を残します。判定は期待文字列で決まるので、`ok` でも別のページのことがあり、`empty` でも正しいページのことがあります。本文を読んで確かめてください。
+
 ### 主なオプション
 
 `--tools a,b`(ツールで絞る)、`--ids A01,B02`、`--categories A,B`、`--iterations 5`、`--timeout 30`、`--delay 1.0`(試行の間隔)、`--seed 94`、`--venv`、`--out`。

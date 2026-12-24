@@ -20,6 +20,8 @@
 | [REPRODUCIBLE_BUILDS.md](REPRODUCIBLE_BUILDS.md) | 再現できるビルドの手順 | ビルドや導入の手順を変えたとき |
 | [BENCHMARK_COMPARISON.md](BENCHMARK_COMPARISON.md) | `doctor --bench --compare` の判定の基準 | 判定を変えたとき |
 
+改善の進め方(Plan → Do → Check → Act の 4 つのセッション)は [loop/README.md](../loop/README.md) にあります。
+
 `docs/schema/` には、CLI の JSON 出力の形式を置きます。
 
 ## 記録

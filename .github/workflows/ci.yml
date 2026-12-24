@@ -78,6 +78,8 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Check that the documents match the repository
         run: python3 scripts/check_docs.py
+      - name: Check the records of the development loop
+        run: python3 loop/loop.py check
 
   supply-chain:
     name: RustSec advisory audit
