@@ -49,8 +49,8 @@ const en: DesignCopy = {
   principlesTitle: "Five principles.",
   principles: [
     [
-      "Keep upstream's API",
-      "Compatibility with Scrapling v0.5 is kept all the way to the API. Keeping only the CLI and the output contract, or dropping compatibility, was considered and rejected.",
+      "Not bound by upstream's API",
+      "RustScrapling started as a rewrite of Scrapling v0.5. It no longer has to match that API: an interface stays only while it helps success rate, speed or lightness.",
     ],
     [
       "Agents are the main users",
@@ -200,7 +200,7 @@ const ja: DesignCopy = {
   goal: "本家 Scrapling をはっきり上回り、ほかのどの取得ツールよりも上に立つこと。",
   principlesTitle: "5つの原則。",
   principles: [
-    ["本家の API を守る", "Scrapling v0.5 との互換は API まで守ります。CLI と出力の契約だけを守る案や、互換を捨てる案は検討したうえで採りませんでした。"],
+    ["本家の API に縛られない", "RustScrapling は Scrapling v0.5 の作り直しから始まりました。いまは API を合わせる義務を置かず、取得率、速さ、軽さに役立つものだけを残します。"],
     ["主な利用者はエージェント", "設計で迷ったら、AI エージェントや調査の処理系が呼びやすく、読み取りやすいほうを選びます。"],
     ["取得率、速さ、軽さ", "この種のツールへの不満はこの3つに集約されます。だから変更はすべてこの3つで評価します。"],
     [
@@ -340,7 +340,7 @@ const zh: DesignCopy = {
   goal: "全面超越上游 Scrapling,并领先于其他所有抓取工具。",
   principlesTitle: "五条原则。",
   principles: [
-    ["保持上游 API", "与 Scrapling v0.5 的兼容一直延伸到 API。只保留 CLI 和输出约定、或放弃兼容的方案，经讨论后都没有采用。"],
+    ["不受上游 API 约束", "RustScrapling 起步于对 Scrapling v0.5 的重写。现在不再要求与其 API 一致，只保留有助于成功率、速度或轻量的接口。"],
     ["主要用户是智能体", "设计上难以取舍时，选择 AI 智能体或研究流程更容易调用和解析的方案。"],
     ["成功率、速度、轻量", "人们对这类工具的不满归结为这三点，所以每项改动都按这三点评估。"],
     [

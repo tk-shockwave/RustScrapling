@@ -43,10 +43,6 @@ test-fast *args:
 pre-pr *args:
     scripts/pre_pr.sh {{args}}
 
-# Verify compatibility parity artifacts are up to date
-parity:
-    python3 oracle/audit_parity.py --check
-
 # Audit unused dependencies (cargo-machete) and advisories/licenses (cargo-deny)
 audit:
     @if command -v cargo-machete >/dev/null 2>&1; then \

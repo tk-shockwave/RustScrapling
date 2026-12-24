@@ -631,7 +631,7 @@ mod tests {
         // Verified against the oracle (Scrapling/lxml) on 2026-11-02:
         // css('tbody') finds 0 elements for this input, css('tr') finds 1.
         // libxml2's HTML parser does not insert tbody; html5ever does.
-        // This is a classified default-vs-compat difference (docs/COMPAT.md).
+        // This is a classified default-vs-compat difference (docs/archive/COMPAT_V05.md).
         let html = "<html><body><table><tr><td>1</td></tr></table></body></html>";
         let dom = parse_html(html, &CompatOptions::default()).unwrap();
         let tags: Vec<String> = dom

@@ -4,7 +4,7 @@
 
 ## 今の姿を書いた文書
 
-`docs/` の直下と `docs/compat/` には、いま正しいことだけを書きます。コードや決定を変えたら、同じ PR で直します。
+`docs/` の直下には、いま正しいことだけを書きます。コードや決定を変えたら、同じ PR で直します。
 
 | 文書 | 内容 | 直すとき |
 |---|---|---|
@@ -12,7 +12,6 @@
 | [STATUS.md](STATUS.md) | リリース、構成、配備、測定の現在地 | リリース、配備、既定の構成を変えたとき |
 | [DECISIONS.md](DECISIONS.md) | 決定の記録。後ろに追記する | 決定をしたとき |
 | [README.ja.md](README.ja.md) | 日本語の利用ガイド | ルートの `README.md` を変えたとき |
-| [COMPAT.md](COMPAT.md) | 本家 Scrapling との挙動の違い | 互換の挙動を変えたとき |
 | [ROUTES.md](ROUTES.md) | どの機能がどの経路で効くか | 経路に機能を足したり外したりしたとき |
 | [STEALTH.md](STEALTH.md) | 検出点ごとの対策 | 指紋に関わる変更をしたとき |
 | [THREAT_MODEL.md](THREAT_MODEL.md) | 攻撃の経路と対策と試験 | 外部入力や通信の経路を変えたとき |
@@ -20,7 +19,6 @@
 | [GEOIP.md](GEOIP.md) | 地域と言語の合わせ方 | 指紋の地域の処理を変えたとき |
 | [REPRODUCIBLE_BUILDS.md](REPRODUCIBLE_BUILDS.md) | 再現できるビルドの手順 | ビルドや導入の手順を変えたとき |
 | [BENCHMARK_COMPARISON.md](BENCHMARK_COMPARISON.md) | `doctor --bench --compare` の判定の基準 | 判定を変えたとき |
-| [compat/README.md](compat/README.md) | 本家 v0.5 との照合の一覧と作り方 | 照合の仕組みを変えたとき |
 
 `docs/schema/` には、CLI の JSON 出力の形式を置きます。
 
@@ -35,7 +33,7 @@
 `python3 scripts/check_docs.py` は次の 4 つを調べ、CI でも動きます。
 
 - 今の姿を書いた文書のリンクと、文中に書いたファイルの場所が実在すること。
-- `docs/` の直下と `docs/compat/` の文書が、この案内か `compat/README.md` に載っていること。
+- `docs/` の直下の文書が、この案内に載っていること。
 - 文書に書いた `rustscrapling <コマンド>` が CLI にあること。
 - [retired.toml](retired.toml) に載せた、使うのをやめたものの名前が、コードや文書に残っていないこと。
 

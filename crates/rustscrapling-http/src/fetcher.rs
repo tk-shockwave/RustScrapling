@@ -9,7 +9,7 @@
 //! one implementation: [`Fetcher`] is async, and a blocking caller drives it on
 //! its own runtime, so both upstream classes map to this single entry point.
 //!
-//! Differences that are deliberate, and recorded in `docs/compat/`:
+//! Differences that are deliberate:
 //!
 //! * `timeout=None` (upstream: wait forever) becomes a 24-hour budget, because
 //!   `HttpClient` only accepts positive timeouts.

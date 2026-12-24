@@ -1,8 +1,7 @@
 # Changelog
 
-All notable changes to RustScrapling. Upstream reference: Scrapling v0.5
-(`95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0`). The former GA acceptance contract
-is archived in `docs/archive/GA_GATES.md`.
+All notable changes to RustScrapling. The former GA acceptance contract is
+archived in `docs/archive/GA_GATES.md`.
 
 Releases are cut by pushing a `v<version>` tag that matches the
 `rustscrapling-cli` crate version. `.github/workflows/release.yml` then builds
@@ -19,6 +18,9 @@ archives (each with its third-party license texts), the CycloneDX SBOM and
 - `rustscrapling install` has a pinned Chrome for Testing for Linux arm64.
 
 ### Removed
+- The promise to match the Scrapling v0.5 API (D-075), with the parity audit,
+  the upstream oracle scripts and `docs/compat/`. No command, option, MCP tool
+  or output changes in this step.
 - Obscura (D-073). The browser is Chrome, with Lightpanda in front of it when
   the daemon is given one. `--obscura-path`, `install obscura`,
   `RUSTSCRAPLING_OBSCURA_PATH` and `RUSTSCRAPLING_OBSCURA_MIRROR` are gone, and

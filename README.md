@@ -36,7 +36,7 @@
 
 ## What you can do
 
-**RustScrapling** (`rustscrapling`, short alias `rscr`) is a single-binary web fetcher, AI research engine, and extractor written in Rust ([日本語ガイド](docs/README.ja.md)). It reimplements [Scrapling](https://github.com/D4Vinci/Scrapling) v0.5 (`95cf9019ab5a5d6f3e9654b7ef1c6a26e29dc5c0`) and is engineered for both **humans and AI agents**: **when in doubt, start with `rscr auto <URL> --md` or `rscr research "<query>" --md`**.
+**RustScrapling** (`rustscrapling`, short alias `rscr`) is a single-binary web fetcher, AI research engine, and extractor written in Rust ([日本語ガイド](docs/README.ja.md)). It started as a rewrite of [Scrapling](https://github.com/D4Vinci/Scrapling) v0.5 and is judged on three things: **success rate, speed and lightness**. It is engineered for both **humans and AI agents**: **when in doubt, start with `rscr auto <URL> --md` or `rscr research "<query>" --md`**.
 
 | Goal | Command (`rscr` works identically) | What happens |
 |---|---|---|
@@ -50,7 +50,7 @@
 | Crawl a site safely with pause/resume | `rustscrapling crawl crawl.toml --out pages.jsonl` | Bounded TOML spec, incremental NDJSON, optional WARC archive for `crawl replay` |
 | Connect to AI coding agents & MCP clients | `rustscrapling mcp` / `rscr skills get --compact` | Runs the 16 MCP tools server (MCP 2026-07-28) or emits the 960 B `SKILL.md` |
 
-The original Python Scrapling is used only as a test oracle; production code is Rust. Unimplemented options and blocked/empty pages return **typed JSON errors** instead of fake success. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for the design principles, [docs/STATUS.md](docs/STATUS.md) for the current state, and [docs/README.md](docs/README.md) for the full list of documents.
+Unimplemented options and blocked/empty pages return **typed JSON errors** instead of fake success. See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for the design principles, [docs/STATUS.md](docs/STATUS.md) for the current state, and [docs/README.md](docs/README.md) for the full list of documents.
 
 ### Real output examples
 
@@ -87,10 +87,10 @@ rustscrapling select /tmp/demo.html --css 'article h1::text' --format text
 - **Automatic escalation (HTTP → Browser → Headed).** `rustscrapling auto` starts with HTTP and moves up a tier when the body is thin or blocked.
 - **Built for AI agents.** Versioned JSON on stdout by default, typed JSON errors on stderr, `--out FILE` compact receipts, `--max-chars N` stdout caps, automatic sanitization of hidden prompt-injection text, and `rustscrapling skills get` for version-matched `SKILL.md`.
 - **A daemon that learns the tier per host.** The daemon remembers which tier worked for each host (contextual bandit + learning DB), and retries from HTTP after a restart and every 10 minutes (D-050). `rustscrapling daemon learning` exports and imports these domain-level statistics (no URLs or bodies).
-- **MCP server.** `rustscrapling mcp` serves the pinned upstream `tools/list` catalog (16 tools) over stdio or streamable HTTP.
+- **MCP server.** `rustscrapling mcp` serves 16 tools over stdio or streamable HTTP.
 - **Playbooks, tuning profiles and proxy rotation (`extensions/limitbreak/`).** Pre-indexed domain playbooks (`preferred_tier`, headers, `wait_selector`, `extract_selectors`, `alternates`) always apply. `--profile low-load|reliability|research` tunes concurrency, delay and retries, and `RUSTSCRAPLING_PROXIES` / `RUSTSCRAPLING_STICKY_PROXIES` rotate proxies with private `0600` state under `$XDG_STATE_HOME/limitbreak/`. They work identically across `fetch`, `auto`, `daemon`, `mcp`, `crawl` and `research` (D-060, D-062).
 - **Opt-in LimitBreak mode.** Only the features that override a site's wishes stay behind `--limitbreak` (or `RUSTSCRAPLING_LIMITBREAK=1`): the `speed` profile, which ignores robots.txt, and challenge hooks that call an external solver only when a challenge is detected (D-062).
-- **Compatibility and its limits.** Seven upstream options are deliberately unsupported (for example IPython-based shell internals and Scrapy integration); each is listed with its reason in [docs/compat/EVIDENCE.md](docs/compat/EVIDENCE.md). Behavior differences are in [docs/COMPAT.md](docs/COMPAT.md). Bot-evasion success depends on the site and is not guaranteed.
+- **No compatibility promise with upstream.** Matching the Scrapling v0.5 API is no longer a goal (D-075). The differences recorded up to then are in [docs/archive/COMPAT_V05.md](docs/archive/COMPAT_V05.md). Bot-evasion success depends on the site and is not guaranteed.
 
 ## Install
 
@@ -244,7 +244,7 @@ rustscrapling auto https://example.com --out page.json --max-chars 4000
 # Extract or adaptively relocate elements from HTML
 rustscrapling select page.html --css 'article h1::text' --format text
 
-# Upstream-compatible file export (`scrapling extract get`)
+# Export a page to a file
 rustscrapling extract get https://example.com page.md
 
 # Print the version-matched SKILL.md for AI agents, or start the MCP server
@@ -331,7 +331,7 @@ cargo build -p rustscrapling-cli --locked
 python3 tests/e2e_local.py target/debug/rustscrapling
 ```
 
-Chrome for Testing is recommended for reproducible browser tests; `--cdp-url` attaches to a browser you manage yourself. Reference fixtures and the upstream-compatible SQLite files live in `fixtures/`.
+Chrome for Testing is recommended for reproducible browser tests; `--cdp-url` attaches to a browser you manage yourself. Reference fixtures live in `fixtures/`.
 
 ## License and attribution
 

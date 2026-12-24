@@ -2,8 +2,7 @@ name: PR pre-check
 
 # 人が PR を読む前に、統合でつまずく原因を 1 件のコメントで知らせる（#190）。
 #   1. 基点が main から 20 コミット以上遅れている
-#   2. 互換監査の生成物（docs/compat/PARITY_*）だけを変え、元になるコードを変えていない
-#   3. 中心のファイルを触っている（同じファイルを触る、開いた PR の番号も出す）
+#   2. 中心のファイルを触っている（同じファイルを触る、開いた PR の番号も出す）
 # PR のコードは実行しない。git の履歴と GitHub の API だけを読む。
 # フォークからの PR ではトークンに書き込みの権限がないので、コメントは書かずにログに残す。
 on:
@@ -49,11 +48,6 @@ jobs:
 
           if [ "$behind" -ge 20 ]; then
             notes+=("- **基点が古い**: main より ${behind} コミット遅れています。\`git rebase origin/main\` で追従してください。")
-          fi
-
-          if printf '%s\n' "$changed" | grep -qE '^docs/compat/PARITY_(AUDIT\.json|MATRIX\.md)$' \
-             && ! printf '%s\n' "$changed" | grep -qE '^(crates/|oracle/|docs/compat/(UPSTREAM|MCP)_)'; then
-            notes+=("- **生成物だけを変えている**: \`docs/compat/PARITY_*\` は \`python3 oracle/audit_parity.py\` の出力です。元になるコードを変えずに書き換えないでください。")
           fi
 
           touched=()

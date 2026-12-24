@@ -1,5 +1,5 @@
 //! `rustscrapling extract` versus the pinned upstream `scrapling extract`
-//! (fixtures/oracle/extract_cli, recorded by oracle/extract_cli_oracle.py
+//! (fixtures/oracle/extract_cli, recorded
 //! against the same pages and echo endpoint served here).
 use serde_json::Value;
 use std::io::{Read, Write};

@@ -196,10 +196,6 @@ const PROXY_MARKER: &str = "session-parity-marker-6d21";
 /// refusal that remains is engine-shaped: an attached browser (`cdp_url`) gets
 /// its egress from whoever launched it (the Chrome answer is covered by `proxy_validation.rs`,
 /// `proxy_auth_mock.rs` and `proxy_auth_chrome_e2e.rs`).
-///
-/// The name predates D-035 and is kept because
-/// `docs/compat/EVIDENCE.json` cites it (the row is replaced when the level
-/// moves to `verified`).
 #[tokio::test]
 async fn proxy_dictionary_authentication_is_a_typed_unsupported_error() {
     let handler = RustScraplingMcp::default();

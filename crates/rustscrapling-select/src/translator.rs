@@ -9,8 +9,8 @@
 //!
 //! The reference is cssselect 1.5.0, the version the Scrapling v0.5 pin
 //! (`cssselect>=1.5.0`) was written against and the output format the rest of
-//! this crate already produces. `oracle/css_to_xpath_oracle.py` records the
-//! pinned output in `fixtures/oracle/css_to_xpath/expected.json` and
+//! this crate already produces. Its output is recorded in
+//! `fixtures/oracle/css_to_xpath/expected.json`, and
 //! `tests/css_to_xpath_oracle.rs` compares it with this implementation.
 //!
 //! Constructs cssselect rejects are typed errors here: syntax errors keep

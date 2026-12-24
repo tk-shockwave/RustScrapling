@@ -1,6 +1,6 @@
 //! Stage 2 performance targets on the Plan appendix-A page
 //! (2000 products, ~416 KB): relocate <= 50 ms, find_by_text <= 5 ms,
-//! find_similar <= 3 ms. Mirrors oracle/bench_appendix_a.py.
+//! find_similar <= 3 ms.
 use std::time::Instant;
 
 use rustscrapling_adaptive::{element_to_dict, find_similar, relocate};

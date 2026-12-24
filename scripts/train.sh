@@ -13,10 +13,9 @@
 #
 # 手順:
 #   1. 別の worktree（_workspace/train/<ブランチ名>）を基点から作る。
-#   2. PR を 1 件ずつ --no-ff でマージする。互換監査の生成物だけの衝突は作り直して解き、
-#      それ以外の衝突が出た PR は外す。
+#   2. PR を 1 件ずつ --no-ff でマージする。衝突が出た PR は外す。
 #   3. マージのたびに clippy（-D warnings）を通し、通らなければその PR を外して戻す。
-#   4. 最後に生成物を作り直し、fmt、clippy、試験を通す。
+#   4. 最後に fmt、clippy、試験を通す。
 #   5. 統合 PR の本文（入れた PR、外した PR と理由）を書き出す。
 # cargo は scripts/cargo-safe（メモリの上限付き、設定すれば Modal）で呼ぶ。
 set -euo pipefail
@@ -55,11 +54,6 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/rs-target/train}"
 log="$wt/.git-train.log"; : > "$log"
 
 merged=(); dropped=(); reasons=()
-generated='^docs/compat/PARITY_(AUDIT\.json|MATRIX\.md)$'
-regen() {
-  python3 oracle/audit_parity.py >/dev/null
-  git add docs/compat/PARITY_AUDIT.json docs/compat/PARITY_MATRIX.md
-}
 drop() { dropped+=("$1"); reasons+=("$2"); echo "  -> 外す: #$1（$2）"; }
 
 for n in "${prs[@]}"; do
@@ -67,22 +61,15 @@ for n in "${prs[@]}"; do
   echo "== #$n $title"
   git fetch -q origin "pull/$n/head:train-pr$n" 2>/dev/null || { drop "$n" "head を取得できない"; continue; }
   before="$(git rev-parse HEAD)"
-  # 生成物はマージで衝突させず、後で作り直す（#186）。設定は共有の git config に書かない。
-  if ! git -c merge.parity-generated.driver=true merge -q --no-ff --no-edit -m "Merge #$n: $title" "train-pr$n" >>"$log" 2>&1; then
+  if ! git merge -q --no-ff --no-edit -m "Merge #$n: $title" "train-pr$n" >>"$log" 2>&1; then
     conflicts="$(git diff --name-only --diff-filter=U)"
-    if [ -n "$conflicts" ] && ! printf '%s\n' "$conflicts" | grep -vqE "$generated"; then
-      regen; git commit -q --no-edit
-    else
-      git merge --abort
-      drop "$n" "衝突: $(printf '%s\n' "$conflicts" | grep -vE "$generated" | tr '\n' ' ' | sed 's/ $//')"
-      continue
-    fi
+    git merge --abort
+    drop "$n" "衝突: $(printf '%s\n' "$conflicts" | tr '\n' ' ' | sed 's/ $//')"
+    continue
   fi
   if [ "$(git rev-parse HEAD)" = "$before" ]; then
     echo "  -> 既に基点に入っている"; continue
   fi
-  regen
-  git diff --cached --quiet || git commit -q --amend --no-edit
   # check でなく clippy にする。lint で落ちる PR もここで特定して外すため。
   mark="$(wc -l <"$log")"
   if ! "$cargo_safe" clippy --workspace --all-targets --locked -- -D warnings >>"$log" 2>&1; then
@@ -96,8 +83,6 @@ done
 
 [ "${#merged[@]}" -gt 0 ] || { echo "入れられた PR がありません。$wt を消してください。"; exit 1; }
 
-regen
-git diff --cached --quiet || git commit -q -m "chore: 統合した木で互換監査のスナップショットを作り直す"
 results=()
 check() {
   local label="$1"; shift
@@ -110,7 +95,7 @@ if [ "$tests" = 1 ]; then
   summary="$(grep -E '^test result:' "$log" | awk '{p+=$4; f+=$6; i+=$8} END {print p" passed, "f" failed, "i" ignored"}')"
   results+=("| 試験の合計 | $summary |")
 fi
-check "python3 oracle/audit_parity.py --check" python3 oracle/audit_parity.py --check
+check "python3 scripts/check_docs.py" python3 scripts/check_docs.py
 
 body="$wt/.git-train-body.md"
 {
@@ -152,7 +137,7 @@ for i in "${!dropped[@]}"; do
   n="${dropped[$i]}"
   gh pr comment "$n" -R "$repo" --body "統合の列車（$name）から外しました。理由: ${reasons[$i]}
 
-main に追従して作り直してください（\`git rebase origin/main\` の後、\`python3 oracle/audit_parity.py\` と \`scripts/pre_pr.sh\`）。
+main に追従して作り直してください（\`git rebase origin/main\` の後、\`scripts/pre_pr.sh\`）。
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
   gh pr edit "$n" -R "$repo" --add-label needs-rebase --remove-label ready >/dev/null

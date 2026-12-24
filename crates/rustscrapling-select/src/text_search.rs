@@ -212,8 +212,8 @@ impl Default for FindByRegexOpts {
 }
 
 /// Port of `Selector.find_by_regex`. The pattern language differs from
-/// Python's `re` (no look-around, `(?<name>..)` groups); see
-/// docs/COMPAT.md.
+/// Python's `re`: no look-around and no backreferences;
+/// named groups are `(?<name>..)` or `(?P<name>..)`.
 pub fn find_by_regex(
     dom: &Dom,
     scope: NodeId,

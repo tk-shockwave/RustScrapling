@@ -1,8 +1,7 @@
 //! Upstream `block_ads` parity with the pinned Scrapling v0.5 checkout.
 //!
 //! `fixtures/oracle/ad_domains_v05.txt` is the upstream
-//! `engines/toolbelt/ad_domains.py` list, one domain per line, produced by
-//! `oracle/ad_domains_oracle.py --write`. These tests need no browser.
+//! `engines/toolbelt/ad_domains.py` list, one domain per line. These tests need no browser.
 
 use std::collections::BTreeSet;
 

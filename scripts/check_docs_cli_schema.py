@@ -10,8 +10,7 @@ checks here are mechanical and use only the standard library:
 2. every `RUSTSCRAPLING_*` environment variable named in README.md is a literal
    in the sources;
 3. the MCP tool count claimed in README.md matches
-   `crates/rustscrapling-mcp/src/tools.json`, and the tool names there match the
-   pinned upstream catalog in `docs/compat/MCP_ACTIONS_V05.json`;
+   `crates/rustscrapling-mcp/src/tools.json`;
 4. every `docs/schema/*.json` is valid JSON and its `$id` is the file name;
 5. `rustscrapling --version` reports the version in
    `crates/rustscrapling-cli/Cargo.toml`.
@@ -233,20 +232,6 @@ class Checker:
             )
         else:
             self.ok(f"README.md claims {len(tools)} MCP tools, tools.json has {len(tools)}")
-
-        upstream = json.loads(
-            (self.repo / "docs/compat/MCP_ACTIONS_V05.json").read_text(encoding="utf-8")
-        )
-        upstream_names = sorted(tool["name"] for tool in upstream["tools"])
-        if sorted(rust_names) == upstream_names:
-            self.ok(
-                f"MCP tool names in tools.json match the pinned upstream catalog "
-                f"({len(rust_names)} tools)"
-            )
-        else:
-            missing = sorted(set(upstream_names) - set(rust_names))
-            extra = sorted(set(rust_names) - set(upstream_names))
-            self.fail(f"MCP tool names differ from the upstream catalog: missing={missing} extra={extra}")
 
     # -- JSON schema -------------------------------------------------------
     def check_schema_files(self):

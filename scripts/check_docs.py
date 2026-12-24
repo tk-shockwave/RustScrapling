@@ -4,7 +4,7 @@
   python3 scripts/check_docs.py
 
 1. 文書のリンクと、`docs/...` のように書いたファイルの場所が実在する。
-2. docs/ の直下と docs/compat/ の Markdown が、案内(README.md)に載っている。
+2. docs/ の直下の Markdown が、案内(docs/README.md)に載っている。
 3. 文書に書いた `rustscrapling <コマンド>` が、CLI にある。
 4. docs/retired.toml に載せた名前が、記録のほかに残っていない。
 
@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 RECORDS = ("docs/archive/", "docs/DECISIONS.md", "CHANGELOG.md", "bench/results/", "fixtures/")
 LINK = re.compile(r"""(?:\]\(|(?:href|src|srcset)=")([^)"#?\s]+)""")
 CODE_PATH = re.compile(
-    r"`((?:docs|scripts|oracle|bench|crates|extensions|tests|fixtures|licenses|\.github)/[\w./-]+)`")
+    r"`((?:docs|scripts|bench|crates|extensions|tests|fixtures|licenses|\.github)/[\w./-]+)`")
 
 COMMAND = re.compile(r"\b(?:rustscrapling|rscr) ([a-z][a-z-]*)")
 
@@ -65,13 +65,12 @@ def cli_commands():
 
 def unlisted(names):
     """案内に載っていない文書。"""
-    for index in ("docs/README.md", "docs/compat/README.md"):
-        folder = index.rsplit("/", 1)[0]
-        listing = text_of(index) or ""
-        for name in names:
-            parent, _, file = name.rpartition("/")
-            if parent == folder and file.endswith(".md") and name != index and file not in listing:
-                yield index, name
+    index = "docs/README.md"
+    listing = text_of(index) or ""
+    for name in names:
+        parent, _, file = name.rpartition("/")
+        if parent == "docs" and file.endswith(".md") and name != index and file not in listing:
+            yield index, name
 
 
 def retired_uses(rule, names):

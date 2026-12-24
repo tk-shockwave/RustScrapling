@@ -152,8 +152,7 @@ like upstream while a crawl runs:
   (upstream's default) for upstream's URL-level deduplication: with header-based
   identity the same URL found under a different `Referer` is a new request.
 
-Deliberate differences from the Python classes, kept visible in
-`docs/compat/EVIDENCE.md`:
+Deliberate differences from the Python classes:
 
 * `crawl_strategy = "dfs"` is supported by `CrawlSpider::with_strategy`; the
   order matches upstream's `test_crawl_strategy_with_callbacks`.

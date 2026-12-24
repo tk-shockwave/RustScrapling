@@ -152,7 +152,7 @@ const en = {
     rules: {
       title: "Four rules it is built on.",
       items: [
-        ["Same API as Scrapling v0.5", "Commands, options and the MCP catalog follow the pinned upstream. Where an option is not implemented, the tool says so with a typed error."],
+        ["Familiar to Scrapling users", "Commands and the MCP catalog started from Scrapling v0.5, but no longer have to match it. Where an option is not implemented, the tool says so with a typed error."],
         ["Built for agents first", "When a design question is close, the answer is whatever an AI agent or a research pipeline finds easier to call and to parse."],
         ["Success rate, speed, lightness", "Every change is judged on those three. A faster path that loses pages, or a sturdier one that costs a gigabyte, has to earn it."],
         ["No fake success", "The result is the page's real content or a typed failure: blocked, thin, timeout. A challenge page, an empty body or garbled text is never returned as a success."],
@@ -362,7 +362,7 @@ const ja: Dict = {
     rules: {
       title: "4つの原則。",
       items: [
-        ["Scrapling v0.5 と同じ API", "コマンド、オプション、MCP の一覧は、固定した上流のバージョンに合わせます。実装していないオプションは型の付いたエラーでそう伝えます。"],
+        ["Scrapling の利用者になじむ形", "コマンドと MCP の一覧は Scrapling v0.5 から始まりましたが、いまは合わせる義務を置いていません。実装していないオプションは型の付いたエラーでそう伝えます。"],
         ["エージェントが第一", "設計で迷ったら、AI エージェントや調査の処理系が呼びやすく、読み取りやすいほうを選びます。"],
         ["成功率、速さ、軽さ", "変更はこの3つで評価します。速くてもページを取りこぼす道や、丈夫でも1GBを食う道は、それに見合う理由が要ります。"],
         ["見せかけの成功はしない", "返すのはページの本当の内容か、型の付いた失敗(ブロック、本文が薄い、時間切れ)です。チャレンジ画面や空の本文、文字化けを成功として返すことはありません。"],
@@ -567,7 +567,7 @@ const zh: Dict = {
     rules: {
       title: "四条原则。",
       items: [
-        ["与 Scrapling v0.5 相同的 API", "命令、选项和 MCP 目录都跟随固定的上游版本。未实现的选项会用带类型的错误明确告知。"],
+        ["Scrapling 用户熟悉的形式", "命令和 MCP 目录源自 Scrapling v0.5,但不再要求与其一致。未实现的选项会用带类型的错误明确告知。"],
         ["智能体优先", "设计上难以取舍时，选择 AI 智能体或研究流程更容易调用、更容易解析的方案。"],
         ["成功率、速度、轻量", "每项改动都按这三点评估。更快却丢页面，或更稳却多占 1 GB,都必须有充分理由。"],
         ["不伪造成功", "结果要么是页面的真实内容，要么是带类型的失败(被拦截、正文过少、超时)。质询页、空正文或乱码绝不会当作成功返回。"],
