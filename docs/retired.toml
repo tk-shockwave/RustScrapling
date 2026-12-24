@@ -18,7 +18,7 @@ allow = [
 ]
 
 [[retired]]
-pattern = "(?<![/\\w])Plan\\.md"
+pattern = "(?<![/\\w])(?-i:Plan)\\.md"
 decision = "docs/archive/PLAN_V5.md"
 allow = []
 

@@ -19,7 +19,7 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # 当時の記録と、取得したままの資料。
-RECORDS = ("docs/archive/", "docs/DECISIONS.md", "CHANGELOG.md", "bench/results/", "fixtures/")
+RECORDS = ("docs/archive/", "docs/DECISIONS.md", "CHANGELOG.md", "bench/results/", "fixtures/", "loop/cycles/")
 LINK = re.compile(r"""(?:\]\(|(?:href|src|srcset)=")([^)"#?\s]+)""")
 CODE_PATH = re.compile(
     r"`((?:docs|scripts|loop|bench|crates|extensions|tests|fixtures|licenses|\.github)/[\w./-]+)`")
